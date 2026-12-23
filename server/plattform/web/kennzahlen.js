@@ -4,6 +4,7 @@
 // Völkervergleich, „veraltet“ in der Übersicht. Getrennt, damit test_diagramm.mjs sie mit Sollwerten prüft (PLT26-16).
 import { zahl, zeitText } from './diagramm.js';
 import { MARKEN } from './stapel.js';
+import { gueltigeWerte } from './checkliste.js';
 
 export const ARTEN = { behandlung: 'Behandlung', fuetterung: 'Fütterung', ernte: 'Ernte', zarge_auf: 'Zarge auf',
                        zarge_ab: 'Zarge ab', umsetzen: 'Umsetzen', tarieren: 'Tarieren', sonstiges: 'Maßnahme' };
@@ -18,7 +19,8 @@ export function vorzeichen(w) { return Math.abs(w) < 0.005 ? '±0,00' : (w > 0 ?
 export function wertText(w) {
   if (w.eingabetyp === 'janein') return `${w.name}: ${w.wert ? 'ja' : 'nein'}`;
   if (w.eingabetyp === 'bewertung') return `${w.name} ${w.wert}/5`;
-  return `${w.name} ${typeof w.wert === 'number' ? zahl(w.wert, 0) : w.wert}${w.einheit ? ' ' + w.einheit : ''}`;
+  if (w.eingabetyp === 'smileys') return `${w.name}: ${{ 1: 'schlecht', 2: 'mittel', 3: 'gut' }[w.wert]}`;
+  return `${w.name} ${typeof w.wert === 'number' ? zahl(w.wert, Number.isInteger(w.wert) ? 0 : 1) : w.wert}${w.einheit ? ' ' + w.einheit : ''}`;
 }
 
 // letzter Punkt mit Wert (Lücken am Ende überspringen)
@@ -47,9 +49,9 @@ export function chronik(ereignisse) {
   const z = [];
   for (const d of e.durchsichten || []) {
     z.push({ schluessel: 'd' + d.id, bearbeiten: 'durchsicht&id=' + d.id, t: d.zeit, nurDatum: d.zeitgenauigkeit === 'nur_datum',
-             zeit: d.zeitgenauigkeit === 'nur_datum' ? tag(d.zeit) : zeitText(d.zeit), art: 'Durchsicht',
-             buchstabe: marke('durchsicht')[0], farbe: marke('durchsicht')[1],
-             text: [...(d.werte || []).map(wertText), d.notiz].filter(Boolean).join(' · ') });
+             zeit: d.zeitgenauigkeit === 'nur_datum' ? tag(d.zeit) : zeitText(d.zeit), art: d.kontrolle ? 'Kontrolle' : 'Durchsicht',
+             buchstabe: marke(d.kontrolle ? 'kontrolle' : 'durchsicht')[0], farbe: marke(d.kontrolle ? 'kontrolle' : 'durchsicht')[1],
+             text: [d.aufmerksamkeit ? 'braucht Aufmerksamkeit' : '', EINDRUCK[d.eindruck]?.[1], ...(d.werte || []).map(wertText), d.notiz].filter(Boolean).join(' · ') });
   }
   for (const m of e.massnahmen || []) {
     const band = m.bis && Date.parse(m.bis) - Date.parse(m.von) > 2 * MASSNAHME_ZEITPUNKT_MS;
@@ -96,7 +98,50 @@ export function veraltet(letzteMessung, bezugMs) {
   return !letzteMessung || bezugMs - Date.parse(letzteMessung) > VERALTET_MS;
 }
 
-// Handlungsbedarf zusammenfassen: gleiche Aufgabe an mehreren Völkern, alle Varroa- und alle Technikhinweise je eine
+// ---------------------------------------------------------------- Völkerkontrolle
+const TAG_MS = 86400000;
+export const EINDRUCK = { 1: ['rot', 'Eindruck schlecht'], 2: ['warn', 'Eindruck mittel'], 3: ['ok', 'Eindruck gut'] };
+export const KONTROLLE_ALT_TAGE = 30;          // älter: „beachten“, sofern das Urteil nichts Dringenderes sagt
+
+// Milbenfall als Wert der Kontrolle (natürlicher Fall pro Tag, vereinfacht nach LWG): < 5 grün, 5–10 gelb, > 10 rot.
+// Nur Einordnung, keine Behandlungsempfehlung.
+export function milbenStatus(v) {
+  if (!v || v.milben_pro_tag === null || v.milben_pro_tag === undefined) return ['grau', 'keine Zählung'];
+  const m = v.milben_pro_tag;
+  return [m > 10 ? 'rot' : m >= 5 ? 'warn' : 'ok', `${zahl(m, 1)} Milben/Tag`];
+}
+
+const vorTagen = (zeit, bezugMs) => { const t = Math.floor((bezugMs - Date.parse(zeit)) / TAG_MS); return t <= 0 ? 'heute' : `vor ${t} T`; };
+
+// Letzte Kontrolle (Durchsicht, Rundgang oder Windelzählung) mit dem Urteil des Imkers; k = volk.kontrolle der API
+export function kontrollStatus(k, bezugMs) {
+  if (!k?.zeit) return ['grau', 'keine Kontrolle'];
+  const seit = k.urteil_zeit ? ' · ' + vorTagen(k.urteil_zeit, bezugMs) : '';
+  if (k.aufmerksamkeit) return ['rot', 'braucht Aufmerksamkeit' + seit];
+  if (k.eindruck && k.eindruck < 3) return [EINDRUCK[k.eindruck][0], EINDRUCK[k.eindruck][1] + seit];
+  return [bezugMs - Date.parse(k.zeit) > KONTROLLE_ALT_TAGE * TAG_MS ? 'warn' : 'ok', `Kontrolle ${vorTagen(k.zeit, bezugMs)}`];
+}
+
+// Der strengere von mehreren Status: rot vor gelb vor grün vor grau
+export function strengster(...stufen) { return ['rot', 'warn', 'ok', 'grau'].find((s) => stufen.includes(s)) || 'grau'; }
+
+// Ist die Zeit bis zeitMs schon gezählt? Gleiche Regel wie api/kontrolle.py: die vorige Zählung darf höchstens ein
+// Viertel der Liegedauer hineinragen. Rückgabe: die störende Zählung oder null
+export function schonGezaehlt(milben, zeitMs, tage) {
+  const von = zeitMs - tage * TAG_MS;
+  return [...(milben || [])].reverse().find((m) => Date.parse(m.von) < zeitMs && Date.parse(m.bis) > von + (zeitMs - von) * 0.25) || null;
+}
+
+// Eingaben des Rundgangs → eintraege der API; Zeilen ohne Angabe fallen weg.
+// zeilen: {volk_id: {werte: {code: wert}, eindruck, aufmerksamkeit, notiz}}
+export function kontrollEintraege(zeilen, merkmale) {
+  return Object.entries(zeilen).flatMap(([id, z]) => {
+    const e = { volk_id: Number(id), werte: gueltigeWerte(merkmale, z.werte), eindruck: z.eindruck ?? null, aufmerksamkeit: z.aufmerksamkeit ?? null, notiz: (z.notiz || '').trim() || null };
+    return Object.keys(e.werte).length || e.eindruck !== null || e.aufmerksamkeit !== null || e.notiz ? [e] : [];
+  });
+}
+
+// Handlungsbedarf zusammenfassen: gleiche Aufgabe an mehreren Völkern, alle Kontroll- und alle Technikhinweise je eine
 // Zeile; Rot zuerst, sonst in der Reihenfolge des Auftretens. eintraege: [{art, stufe, volk, text?, zusatz?}]
 export function handlungsGruppen(eintraege) {
   const g = new Map();

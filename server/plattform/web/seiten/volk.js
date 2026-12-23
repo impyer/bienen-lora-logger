@@ -6,7 +6,7 @@ import { defineComponent } from '../vendor/vue.esm-browser.prod.js';
 import { holen } from '../api.js';
 import { bilanzOptionen, regenMengen, reihenName, reihenSchluessel, zahl, zeitText } from '../diagramm.js';
 import { MARKEN, ereignisListe, reihenFarbe, stapelOptionen } from '../stapel.js';
-import { METHODEN, chronik, cockpitKennzahlen, vorzeichen } from '../kennzahlen.js';
+import { EINDRUCK, METHODEN, chronik, cockpitKennzahlen, vorzeichen } from '../kennzahlen.js';
 import { Beutenbild } from './beutenbild.js';
 import { aufbauText } from '../beute.js';
 import { Diagramm, Zeitraum, Zustand, zeitraumParameter } from './komponenten.js';
@@ -23,7 +23,7 @@ export default defineComponent({
   props: { route: Object, id: Number },
   emits: ['fehler', 'navigieren'],
   data: () => ({ volk: null, katalog: [], reihen: null, bilanz: [], ereignisse: null, sichtbar: null, relativ: false,
-                 vergleich: null, vergleichWahl: '', fensterTage: 3, schmal: window.matchMedia('(max-width: 980px)').matches, laden: true, fehler: '', marken: MARKEN, zonen: ZONEN }),
+                 vergleich: null, vergleichWahl: '', fensterTage: 3, schmal: window.matchMedia('(max-width: 980px)').matches, laden: true, fehler: '', marken: MARKEN, eindruck: EINDRUCK, zonen: ZONEN }),
   template: `
     <section>
       <p class="klein"><a href="#/">← Bienenstand</a></p>
@@ -52,9 +52,9 @@ export default defineComponent({
           <div class="kennzahl"><div class="titel">Milbenfall</div>
             <div class="wert">{{ kz.varroa && kz.varroa.milben_pro_tag !== null ? zahl(kz.varroa.milben_pro_tag, 1) : (kz.varroa ? kz.varroa.milben : '–') }}<small>{{ kz.varroa && kz.varroa.milben_pro_tag !== null ? '/Tag' : (kz.varroa ? 'Milben' : '') }}</small></div>
             <div class="unter">{{ kz.varroa ? zeitText(kz.varroa.bis).slice(0, 6) + ' · ' + (methoden[kz.varroa.methode] || kz.varroa.methode) : 'keine Messung im Zeitraum' }}</div></div>
-          <div class="kennzahl"><div class="titel">Durchsicht</div>
+          <div class="kennzahl"><div class="titel">{{ kz.durchsicht?.kontrolle ? 'Kontrolle' : 'Durchsicht' }}</div>
             <div class="wert">{{ kz.durchsicht ? zeitText(kz.durchsicht.zeit).slice(0, 6) : '–' }}</div>
-            <div class="unter">{{ kz.durchsicht ? (kz.durchsicht.werte.length + ' Merkmale' + (kz.durchsicht.zeitgenauigkeit === 'nur_datum' ? ' · ohne Uhrzeit' : '')) : 'keine im Zeitraum' }}</div></div>
+            <div class="unter">{{ kz.durchsicht ? ((kz.durchsicht.aufmerksamkeit ? 'braucht Aufmerksamkeit' : eindruck[kz.durchsicht.eindruck]?.[1] || kz.durchsicht.werte.length + ' Merkmale') + (kz.durchsicht.zeitgenauigkeit === 'nur_datum' ? ' · ohne Uhrzeit' : '')) : 'keine im Zeitraum' }}</div></div>
         </div>
 
         <div class="cockpit">

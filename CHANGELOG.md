@@ -1,5 +1,17 @@
 # Änderungen
 
+## 2026-12-23 – Checklisten nach dem Vorbild von BEEP, Völkerkontrolle
+
+- **Merkmalskatalog von BEEP** vollständig als Auswahl (551 Kategorien, Stand 2018): 211 Merkmale in 56 Gruppen mit 246 Auswahlmöglichkeiten, dazu 16 eigene Ergänzungen (z. B. CO₂-Probe, Flugbetrieb). Nummern wie im BEEP-Konto. Fehlende deutsche Begriffe ergänzt. Ausgelassen: Fotos, BEEP-Interna, und was in jedem Eintrag ohnehin steht.
+  - Herkunft und Lizenz (AGPL-3.0) in `server/plattform/daten/LIZENZ.md`, erzeugt mit `beep_kategorien_erzeugen.py`.
+- **Checklisten gestalten** (`#/checklisten`): aus dem Baum ankreuzen, suchen, ordnen, benennen, duplizieren, löschen. Vorlagen: Durchsicht, Völkerkontrolle, BEEP-Standard, Frühjahr, Sommer, Herbst, Gesundheit. Eine benutzte Liste bekommt beim Ändern eine neue Fassung (K-10) und wird beim Löschen archiviert.
+- **Durchsicht:** Checkliste wählbar, Hauptgruppen aufklappbar, Unterpunkte erst nach „ja“, Sterne und Smileys, Erklärung je Merkmal; dazu Eindruck, „braucht Aufmerksamkeit“ und Erinnerung wie in BEEP.
+- **Kontrolle** (`#/kontrolle`): alle Völker auf einem Blatt, je Volk eigene Werte, Spalten nach gewählter Checkliste, alles oder nichts gespeichert. Der Milbenfall ist ein Listenpunkt wie jeder andere, mit Verlauf über 28 Tage; keine Behandlungsempfehlung.
+- **Bienenstand:** Status „Kontrolle“ (Urteil des Imkers und Alter) statt „Durchsicht vor … T“; Handlungsbedarf zeigt „braucht Aufmerksamkeit“ mit Notiz. Tägliche Windelzählungen überdecken im Cockpit nicht mehr die übrigen Marken.
+- **BEEP-Import:** Eindruck und „braucht Aufmerksamkeit“ in eigenen Feldern.
+- **Datenbank – Migration nötig:** `server/datenbank/migrationen/2026-12-23-checklisten.sql` (löscht nichts, mehrfach ausführbar), nach `2026-12-23-beutenaufbau.sql`. `API_STAND` 7.
+- Tests lokal (T1/T2): Stockkarte 20/20, Verwaltung 18/18, Diagrammlogik 45/45, BEEP-Import 26/26, Plattform 41/41, Schema 24/24, Browsertest 9/9, 30/30, 90/90; Migration auf dem Schema von `main` mit echtem BEEP-Export und eingeschränkten Rollen. Änderungsklasse D2. Kein Betrieb auf der ThinkStation.
+
 ## 2026-12-23 – Beute gestalten und Bienenstand nach dem Vorbild von BEEP
 
 - **Beute gestalten** (`#/volk/<id>/beute`): Honigzarge, Brutzarge, Futterzarge und Absperrgitter hinzufügen, mit Maus oder Finger ziehen, einzeln färben, entfernen; dazu Farbe der Beute, Typ, Rähmchen je Zarge und Maße.

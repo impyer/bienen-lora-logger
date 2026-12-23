@@ -8,6 +8,7 @@ damit API, Auswertung und Wochenbericht dieselbe Berechnung zeigen (berechnung@v
 """
 from .beute import SPALTEN as BEUTE_SPALTEN, zargen_ergaenzen
 from .katalog import ist_steuerfeld
+from .kontrolle import DURCHSICHT_ART, letzte as letzte_kontrolle
 from .stockkarte import durchsicht_werte
 from .verdichtung import aggregat, mit_luecken
 
@@ -51,7 +52,7 @@ def staende(cur, zeit):
                    ORDER BY a.stand_id, a.platz NULLS LAST, v.name""", {"t": zeit})
     voelker = cur.fetchall()
     ids = [v["id"] for v in voelker]
-    gewicht, bilanz, letzte, aufgaben, durchsicht = {}, {}, {}, {}, {}
+    gewicht, bilanz, letzte, aufgaben, kontrolle = {}, {}, {}, {}, {}
     if ids:
         cur.execute("""SELECT DISTINCT ON (volk_id) volk_id, zeit, wert FROM messwert_bezug
                        WHERE messgroesse_code = 'gewicht' AND volk_id = ANY(%(ids)s) AND zeit <= %(t)s
@@ -71,9 +72,7 @@ def staende(cur, zeit):
                        WHERE volk_id = ANY(%(ids)s) AND erledigt_am IS NULL
                          AND faellig_am <= (%(t)s AT TIME ZONE 'Europe/Berlin')::date GROUP BY volk_id""", {"ids": ids, "t": zeit})
         aufgaben = {r["volk_id"]: r["n"] for r in cur.fetchall()}
-        cur.execute("""SELECT volk_id, max(zeit) AS zeit FROM durchsicht
-                       WHERE volk_id = ANY(%(ids)s) AND zeit <= %(t)s GROUP BY volk_id""", {"ids": ids, "t": zeit})
-        durchsicht = {r["volk_id"]: r["zeit"] for r in cur.fetchall()}
+        kontrolle = letzte_kontrolle(cur, ids, zeit)
         # Beute mit Konfiguration, Königin, Messquelle, letzte Varroa-Zählung, offene Aufgaben (Dashboard, Design v0.3)
         cur.execute(f"""SELECT b.volk_id, {BEUTE_SPALTEN}
                        FROM belegung b JOIN beute be ON be.id = b.beute_id
@@ -103,7 +102,8 @@ def staende(cur, zeit):
             "tagesbilanz": ({"tag": b["tag"], "bilanz_kg": b["bilanz_kg"], "mit_eingriff": b["mit_eingriff"],
                              "berechnung": b["berechnung"]} if b else None),
             "letzte_messung": letzte.get(v["id"]),
-            "aufgaben_faellig": aufgaben.get(v["id"], 0), "letzte_durchsicht": durchsicht.get(v["id"]),
+            "aufgaben_faellig": aufgaben.get(v["id"], 0), "letzte_durchsicht": kontrolle[v["id"]]["durchsicht"],
+            "kontrolle": {"zeit": kontrolle[v["id"]]["kontrolle"], **{f: kontrolle[v["id"]][f] for f in ("eindruck", "aufmerksamkeit", "urteil_zeit", "notiz")}},
             "beute": beute.get(v["id"]), "koenigin": koenigin.get(v["id"]), "messquellen": quellen.get(v["id"], 0),
             "varroa": varroa.get(v["id"]), "aufgaben_offen": offen.get(v["id"], []),
         })
@@ -238,8 +238,9 @@ def tagesbilanz(cur, volk_id, von, bis):
 
 def ereignisse(cur, volk_id, von, bis):
     p = {"v": volk_id, "von": von, "bis": bis}
-    cur.execute("""SELECT id, zeit, zeitgenauigkeit, notiz, quelle FROM durchsicht
-                   WHERE volk_id = %(v)s AND zeit >= %(von)s AND zeit < %(bis)s ORDER BY zeit""", p)
+    cur.execute(f"""SELECT d.id, d.zeit, d.zeitgenauigkeit, d.notiz, d.quelle, d.eindruck, d.aufmerksamkeit, x.kontrolle
+                    FROM durchsicht d JOIN {DURCHSICHT_ART} x ON x.id = d.id
+                    WHERE d.volk_id = %(v)s AND d.zeit >= %(von)s AND d.zeit < %(bis)s ORDER BY d.zeit""", p)
     durchsichten = cur.fetchall()
     werte = durchsicht_werte(cur, [d["id"] for d in durchsichten])
     for d in durchsichten:

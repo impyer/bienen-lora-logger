@@ -433,6 +433,41 @@ def _():
     assert n == 3, n
 
 
+@test("Migration Checklisten: alter Stand wird zum neuen Schema, Urteile aus BEEP-Notizen, zweiter Lauf ändert nichts", db=True)
+def _():
+    import psycopg
+    mig = (WURZEL / "server" / "datenbank" / "migrationen" / "2026-12-23-checklisten.sql").read_text(encoding="utf-8")
+    tabellen = "('merkmal', 'checkliste', 'durchsicht')"
+
+    def aufbau(con):
+        return con.execute(f"""SELECT table_name, column_name, data_type, is_nullable, column_default FROM information_schema.columns
+                               WHERE table_schema = 'bienen' AND table_name IN {tabellen} ORDER BY 1, 2""").fetchall(), \
+            con.execute(f"""SELECT conrelid::regclass::text, contype, pg_get_constraintdef(oid) FROM pg_constraint
+                            WHERE conrelid::regclass::text IN {tabellen} ORDER BY 1, 2, 3""").fetchall()
+    with psycopg.connect(DSN, autocommit=True) as con:
+        con.execute("SET search_path = bienen, public")
+        soll = aufbau(con)
+        volk = con.execute("SELECT min(id) FROM volk").fetchone()[0]
+        for tab, sp in (("merkmal", "beschreibung"), ("merkmal", "quelle"), ("merkmal", "auffaellig"), ("checkliste", "ohne_oeffnen"),
+                        ("checkliste", "archiviert"), ("durchsicht", "eindruck"), ("durchsicht", "aufmerksamkeit")):
+            con.execute(f"ALTER TABLE {tab} DROP COLUMN {sp}")
+        con.execute("ALTER TABLE merkmal DROP CONSTRAINT merkmal_eingabetyp_check")
+        con.execute("ALTER TABLE merkmal ADD CONSTRAINT merkmal_eingabetyp_check CHECK (eingabetyp IN ('janein','zahl','ganzzahl','liste','text','datum','bewertung','gruppe'))")
+        ids = [con.execute("INSERT INTO durchsicht(volk_id, zeit, notiz, quelle) VALUES (%s, '2026-10-05Z', %s, %s) RETURNING id", (volk, n, q)).fetchone()[0]
+               for n, q in (("ruhig\nBEEP: General impression: 8-)", "beep_import"), ("BEEP: General impression: 8-|\nBEEP: Needs attention: ja", "beep_import"),
+                            ("BEEP: General impression: 8-(", "beep_import"), ("nur Notiz", "beep_import"), ("BEEP: Needs attention: ja", "eigen"))]
+        r = cl().get("/api/staende")
+        assert r.status_code == 503 and "Migrationen" in r.json()["detail"], (r.status_code, r.text[:200])
+        for lauf in (1, 2):
+            con.execute(mig)
+            assert aufbau(con) == soll, f"Lauf {lauf}: Migration und schema.sql unterscheiden sich"
+            assert con.execute("SELECT eindruck, aufmerksamkeit FROM durchsicht WHERE id = ANY(%s) ORDER BY id", (ids,)).fetchall() == \
+                [(3, None), (2, True), (1, None), (None, None), (None, None)]
+            assert con.execute("SELECT notiz FROM durchsicht WHERE id = %s", (ids[0],)).fetchone()[0].startswith("ruhig"), "Notiz bleibt"
+        con.execute("DELETE FROM durchsicht WHERE id = ANY(%s)", (ids,))
+    assert cl().get("/api/staende").status_code == 200
+
+
 # ================================================================ Ablauf
 
 def melden(name, fehler):

@@ -6,7 +6,8 @@ import { achsenText, bilanzOptionen, bisTag, datenBeginn, ereignisMarken, farben
 import { bilanzVergleichOptionen, ereignisListe, milbenTage, referenzOptionen, stapelOptionen, summenOptionen } from '../../server/plattform/web/stapel.js';
 import { achsenListe, auswahlGruppen, auswertungOptionen, balkenHoehe, darstellung, groessenName, punkteVon, reihenStil, schnellwahlSchluessel, tooltipText, volkFarben, wertetabelle } from '../../server/plattform/web/auswertung.js';
 import { aufbauText, beutenbild, einfuegen, istUmbau, verschieben, zargenFarbe } from '../../server/plattform/web/beute.js';
-import { chronik, cockpitKennzahlen, handlungsGruppen, istZeitpunkt, letzteBilanzMittel, vergleichHinweise, veraltet, vorzeichen } from '../../server/plattform/web/kennzahlen.js';
+import * as cl from '../../server/plattform/web/checkliste.js';
+import { chronik, cockpitKennzahlen, handlungsGruppen, kontrollEintraege, kontrollStatus, milbenStatus, schonGezaehlt, strengster, istZeitpunkt, letzteBilanzMittel, vergleichHinweise, veraltet, vorzeichen } from '../../server/plattform/web/kennzahlen.js';
 
 let anz = 0, fehler = 0;
 function test(name, fn) {
@@ -363,6 +364,72 @@ test('Handlungsbedarf: gleiche Aufgabe in einer Zeile, Rot zuerst, verschiedene 
   const g = handlungsGruppen([{ art: 'Aufgabe', stufe: 'warn', volk: v(1), text: 'Futter' }, { art: 'Varroa', stufe: 'rot', volk: v(2), zusatz: '12 Milben/Tag' },
     { art: 'Aufgabe', stufe: 'warn', volk: v(3), text: 'Futter' }, { art: 'Aufgabe', stufe: 'warn', volk: v(1), text: 'Windel' }, { art: 'Varroa', stufe: 'rot', volk: v(5), zusatz: '40 Milben/Tag' }]);
   assert.deepEqual(g.map((x) => [x.art, x.text, x.voelker.map((y) => y.id + y.zusatz).join()]), [['Varroa', '', '212 Milben/Tag,540 Milben/Tag'], ['Aufgabe', 'Futter', '1,3'], ['Aufgabe', 'Windel', '1']]);
+});
+
+// ---------------------------------------------------------------- Checklisten und Kontrolle
+const M = (code, eltern = null, hauptgruppe = 'Bienenvolk', gruppe = 'Königin', eingabetyp = 'janein') => ({ code, eltern, hauptgruppe, gruppe, eingabetyp, name: code });
+const LISTE = [M('gesehen'), M('zellen'), M('schwarm', 'zellen'), M('anzahl', 'schwarm'), M('umweisel', 'zellen'), M('waben', null, 'Bienenvolk', 'Brut'), M('futter', null, 'Futter', 'Vorrat')];
+const KAT = new Map([...LISTE, M('gezeichnet')].map((m) => [m.code, m]));
+
+test('Checkliste: Gliederung in Haupt- und Untergruppen, Unterpunkte unter ihrer Frage', () => {
+  const g = cl.gliedern(LISTE);
+  assert.deepEqual(g.map((h) => [h.name, h.gruppen.map((x) => [x.name, x.merkmale.map((m) => m.code).join()])]), [['Bienenvolk', [['Königin', 'gesehen,zellen'], ['Brut', 'waben']]], ['Futter', [['Vorrat', 'futter']]]]);
+  assert.deepEqual(g[0].gruppen[0].merkmale[1].kinder.map((k) => [k.code, k.kinder.length]), [['schwarm', 1], ['umweisel', 0]]);
+  assert.equal(cl.gliedern([M('schwarm', 'zellen')])[0].gruppen[0].merkmale.length, 1, 'Frage nicht in der Liste: Unterpunkt steht für sich');
+});
+
+test('Checkliste: Unterpunkte zählen nur nach „ja“, 0 und nein sind Angaben, Leeres nicht', () => {
+  const w = { gesehen: false, zellen: true, schwarm: false, anzahl: 3, waben: 0, futter: '' };
+  assert.deepEqual(cl.gueltigeWerte(LISTE, w), { gesehen: false, zellen: true, schwarm: false, waben: 0 });
+  assert.deepEqual(cl.gueltigeWerte(LISTE, { ...w, schwarm: true }).anzahl, 3);
+  assert.deepEqual(cl.gueltigeWerte(LISTE, { ...w, zellen: null, schwarm: true }), { gesehen: false, waben: 0 }, 'Frage gelöscht: alles darunter entfällt');
+});
+
+test('Checklisten-Editor: ankreuzen mit Fragen darüber, abwählen mit Unterpunkten, ordnen als Block', () => {
+  const um = (l, c) => cl.umschalten(l, c, KAT);
+  assert.deepEqual(um(['gesehen', 'futter'], 'anzahl'), ['gesehen', 'zellen', 'schwarm', 'anzahl', 'futter']);
+  const voll = LISTE.map((m) => m.code);
+  assert.deepEqual(um(voll, 'zellen'), ['gesehen', 'waben', 'futter']);
+  assert.deepEqual(um(voll, 'gezeichnet'), ['gesehen', 'zellen', 'schwarm', 'anzahl', 'umweisel', 'gezeichnet', 'waben', 'futter']);
+  assert.deepEqual(cl.verschieben(voll, 'gesehen', 1, KAT), ['zellen', 'schwarm', 'anzahl', 'umweisel', 'gesehen', 'waben', 'futter']);
+  assert.deepEqual(cl.verschieben(voll, 'umweisel', -1, KAT), ['gesehen', 'zellen', 'umweisel', 'schwarm', 'anzahl', 'waben', 'futter']);
+  assert.deepEqual(cl.verschieben(voll, 'gesehen', -1, KAT), voll);
+  assert.deepEqual(cl.gruppeVerschieben(voll, 'Futter', -1, KAT)[0], 'futter');
+  assert.deepEqual(cl.gruppeVerschieben(voll, 'Futter', 1, KAT), voll);
+});
+
+test('Auswahl mit Obergruppen', () => {
+  assert.deepEqual(cl.auswahlGruppen(['Viral: Sackbrutvirus', 'Pilze: Kalkbrut', 'Viral: DWV', 'anderes']).map((g) => [g.name, g.punkte.map((p) => p[1]).join()]), [['Viral', 'Sackbrutvirus,DWV'], ['Pilze', 'Kalkbrut'], ['', 'anderes']]);
+});
+
+test('Kontrolle: Status aus Urteil und Alter, strengster gewinnt, Milbenfall als Einordnung', () => {
+  const jetzt = Date.parse('2026-12-23T12:00:00Z'), k = (x) => kontrollStatus({ zeit: '2026-12-22T11:00:00Z', ...x }, jetzt);
+  assert.deepEqual(kontrollStatus(null, jetzt), ['grau', 'keine Kontrolle']);
+  assert.deepEqual(k({}), ['ok', 'Kontrolle vor 1 T']);
+  assert.deepEqual(k({ zeit: '2026-11-01T11:00:00Z' }), ['warn', 'Kontrolle vor 52 T']);
+  assert.deepEqual(k({ eindruck: 3, urteil_zeit: '2026-12-01T11:00:00Z' }), ['ok', 'Kontrolle vor 1 T']);
+  assert.deepEqual(k({ eindruck: 2, urteil_zeit: '2026-12-20T11:00:00Z' }), ['warn', 'Eindruck mittel · vor 3 T']);
+  assert.deepEqual(k({ eindruck: 3, aufmerksamkeit: true, urteil_zeit: '2026-12-23T11:00:00Z' }), ['rot', 'braucht Aufmerksamkeit · heute']);
+  assert.deepEqual([strengster('ok', 'rot'), strengster('grau', 'ok'), strengster('warn', 'ok'), strengster('grau')], ['rot', 'ok', 'warn', 'grau']);
+  assert.deepEqual([0, 4.9, 5, 10, 10.1].map((m) => milbenStatus({ milben_pro_tag: m })[0]), ['ok', 'ok', 'warn', 'warn', 'rot']);
+  assert.equal(milbenStatus(null)[0], 'grau');
+});
+
+test('Kontrolle: nur ausgefüllte Zeilen, 0 Milben zählt; schon gezählte Tage wie in api/kontrolle.py', () => {
+  const z = (x) => ({ werte: {}, eindruck: null, aufmerksamkeit: null, notiz: '', ...x });
+  const e = kontrollEintraege({ 1: z({ werte: { waben: 0, futter: null } }), 2: z({}), 3: z({ notiz: '  ' }), 4: z({ aufmerksamkeit: false }), 5: z({ eindruck: 3, notiz: ' ruhig ' }) }, LISTE);
+  assert.deepEqual(e.map((x) => [x.volk_id, x.werte, x.eindruck, x.aufmerksamkeit, x.notiz]), [[1, { waben: 0 }, null, null, null], [4, {}, null, false, null], [5, {}, 3, null, 'ruhig']]);
+  const m = [{ id: 7, von: '2026-10-25T11:00:00Z', bis: '2026-10-26T11:00:00Z' }], um = (t) => schonGezaehlt(m, Date.parse(t), 1)?.id ?? null;
+  assert.equal(um('2026-10-27T10:30:00Z'), null, 'halbe Stunde früher als gestern: neue Zählung');
+  assert.equal(um('2026-10-26T14:00:00Z'), 7);
+  assert.equal(um('2026-10-26T10:00:00Z'), 7);
+  assert.equal(um('2026-10-25T11:00:00Z'), null, 'Nachtrag davor grenzt an');
+});
+
+test('Zeitachse: tägliche Zählung ohne V-Marken, einzelne mit; Kontrolle hat eine eigene Marke', () => {
+  const v = (n) => Array.from({ length: n }, (_, i) => ({ id: i, milben: 1, milben_pro_tag: 1, von: `2026-10-0${i + 1}T10:00:00Z`, bis: `2026-10-0${i + 2}T10:00:00Z` }));
+  const marken = (n) => ereignisListe({ varroa: v(n), durchsichten: [{ id: 1, zeit: '2026-10-05T10:00:00Z', kontrolle: true }, { id: 2, zeit: '2026-10-06T10:00:00Z' }] }).map((x) => x.buchstabe).sort().join('');
+  assert.equal(marken(2), 'DKVV'); assert.equal(marken(7), 'DK');
 });
 
 // ---------------------------------------------------------------- Beute gestalten (beute.js)

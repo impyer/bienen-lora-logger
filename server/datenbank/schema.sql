@@ -153,14 +153,19 @@ CREATE TABLE merkmal (
   name      text NOT NULL,
   eltern_id int REFERENCES merkmal,
   eingabetyp text NOT NULL CHECK (eingabetyp IN
-             ('janein','zahl','ganzzahl','liste','text','datum','bewertung','gruppe')),
+             ('janein','zahl','ganzzahl','liste','mehrfach','text','datum','bewertung','smileys','gruppe')),
   einheit   text,
-  optionen  jsonb                               -- Listenwerte
+  optionen  jsonb,                              -- Listenwerte
+  beschreibung text,                            -- was und wie erhoben wird
+  quelle    text,                               -- Fachquelle der Beschreibung (URL)
+  auffaellig boolean NOT NULL DEFAULT false     -- „ja“ ist ein Warnzeichen
 );
 
 CREATE TABLE checkliste (
   id   serial PRIMARY KEY,
-  name text NOT NULL UNIQUE
+  name text NOT NULL UNIQUE,
+  ohne_oeffnen boolean NOT NULL DEFAULT false,  -- Kontrolle von außen: Einträge zählen nicht als Durchsicht
+  archiviert   boolean NOT NULL DEFAULT false   -- benutzte Listen werden nicht gelöscht
 );
 
 CREATE TABLE checkliste_version (
@@ -186,6 +191,8 @@ CREATE TABLE durchsicht (
   erfasst_am            timestamptz NOT NULL DEFAULT now(),
   zeitgenauigkeit       text NOT NULL DEFAULT 'exakt' CHECK (zeitgenauigkeit IN ('exakt','geschaetzt','nur_datum')),
   checkliste_version_id int REFERENCES checkliste_version,
+  eindruck              smallint CHECK (eindruck BETWEEN 1 AND 3),   -- 1 schlecht, 2 mittel, 3 gut (wie BEEP)
+  aufmerksamkeit        boolean,                -- braucht Aufmerksamkeit
   notiz                 text,
   quelle                text NOT NULL DEFAULT 'eigen' CHECK (quelle IN ('eigen','beep_import'))
 );

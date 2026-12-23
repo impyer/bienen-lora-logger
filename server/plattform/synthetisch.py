@@ -394,6 +394,35 @@ def stammdaten_schreiben(cur):
     return k
 
 
+def rundgaenge_schreiben(con):
+    """Nur für die Vorführung (--rundgaenge, demo_starten.sh): zwei Wochen Völkerkontrolle für alle Völker, dazu eine
+    zweite Checkliste. Nicht im Testbestand, damit dessen Sollwerte gleich bleiben."""
+    from psycopg.rows import dict_row
+
+    from api import kontrolle, stockkarte
+    r = random.Random(7)
+    with con.cursor(row_factory=dict_row) as cur:
+        cur.execute("SET search_path = bienen, public")
+        cur.execute("SELECT id, name FROM volk WHERE aufgeloest_am IS NULL ORDER BY id")
+        voelker = cur.fetchall()
+        for tag in range(17, 32):
+            eintraege = []
+            for i, v in enumerate(voelker):
+                mittel = 9 * 0.86 ** (tag - 17) + 0.8 if i == 1 else 0.6 + 0.35 * (i % 4)
+                e = {"volk_id": v["id"], "werte": {"milben_windel": max(0, round(r.gauss(mittel, 0.8)))}}
+                if tag in (18, 25, 30):
+                    e["werte"].update(wabengassen=10 - i % 4, futtervorrat=["reichlich", "ausreichend"][i % 2],
+                                      flugbetrieb=["normal", "wenig"][tag == 30], beep_463=False)
+                    e["eindruck"] = 2 if i == 2 and tag == 30 else 3
+                    if e["eindruck"] == 2:
+                        e["notiz"] = "sitzt eng, in zwei Wochen Futter prüfen"
+                eintraege.append(e)
+            kontrolle.speichern(cur, z(f"2026-10-{tag} 11:00"), 1, eintraege)
+        stockkarte.checkliste_uebernehmen(cur, START, "Durchsicht")
+        stockkarte.checkliste_uebernehmen(cur, START, "Frühjahr")
+    con.commit()
+
+
 # ---------------------------------------------------------------- alles zusammen
 
 def ist_testdatenbank(con):
@@ -430,6 +459,7 @@ def main(argv=None):
     ap.add_argument("--verzeichnis", type=Path, required=True, help="Ziel für bienen_log/ und umwelt_log/")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--ziel-ist-test", action="store_true", help="auch wenn der Datenbankname nicht 'test' enthält")
+    ap.add_argument("--rundgaenge", action="store_true", help="zwei Wochen Völkerkontrolle dazu (Vorführung)")
     a = ap.parse_args(argv)
     if not a.dsn:
         ap.error("--dsn oder BIENEN_TEST_DSN angeben")
@@ -439,6 +469,8 @@ def main(argv=None):
             print(f"Abbruch: Datenbank '{con.info.dbname}' ist keine Testdatenbank (Name ohne 'test')", file=sys.stderr)
             return 2
         k, bericht = aufbauen(con, a.verzeichnis, a.seed)
+        if a.rundgaenge:
+            rundgaenge_schreiben(con)
     print(bericht.text())
     print("Kennungen:", json.dumps(k))
     return 0

@@ -26,7 +26,7 @@ from .verdichtung import MAX_ZEITRAUM, raster
 WEB = Path(__file__).resolve().parent.parent / "web"
 # Stand der Schnittstelle; web/api.js führt denselben Wert. Bei neuen oder geänderten Endpunkten in beiden Dateien
 # erhöhen: Die Oberfläche meldet dann einen Server, der noch mit altem Code läuft (PLT26-17).
-API_STAND = 6
+API_STAND = 7
 VORGABEN = {"dsn": "", "dsn_schreiben": "", "passwort_hash": "", "sitzungsschluessel": "", "cookie_sicher": True,
             "sitzung_tage": 90, "protokolle": {}}
 CSP = ("default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "

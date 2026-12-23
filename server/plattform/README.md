@@ -18,6 +18,8 @@ Eingänge (server/eingang, bienen, umwelt) → JSONL-Rohprotokolle → importer.
 | `api/anmeldung.py` | ein Konto, scrypt-Hash, signiertes Sitzungscookie, CSRF-Token, Bremse gegen Durchprobieren |
 | `api/verwaltung.py`, `api/stammdaten.py` | Stammdaten-Pflege: Endpunkte mit Eingabeprüfung; fachliche Aktionen mit Historie |
 | `api/auswertung.py` | Vorher/Nachher zu einem Stockkarten-Ereignis, Völkervergleich (Nachtmedian, Tagesbilanz, Summen, Plausibilitätshinweise) |
+| `api/kontrolle.py` | Völkerkontrolle: Rundgang speichern, letzter Stand und Verlauf je Volk; Milbenfall aus einer Checkliste in die Varroa-Messung |
+| `daten/` | Merkmale von BEEP (`beep_kategorien.json`, AGPL-3.0) mit Herkunft und Skript zum Erzeugen; eigene Ergänzungen und Vorlagen in `api/katalog.py` |
 | `api/beute.py` | Beutenaufbau: Zargen mit Art und Farbe, Umbau mit Maßnahme, Berichtigen, Verlauf |
 | `api/messwertwahl.py` | freie Auswahl der Analyseseite: was es im Zeitraum gibt, beliebige Reihen mehrerer Völker und ihrer Stände |
 | `demo_starten.sh` | Oberfläche mit Beispieldaten starten (nur Testdatenbank) |
@@ -77,6 +79,8 @@ Nur mit Sitzung, **CSRF-Token** und passender Herkunft:
 | `POST …/voelker/{id}/umsetzen` | in eine neue (`beute`) oder leere vorhandene Beute (`beute_id`); legt die Maßnahme `umsetzen` an (Leitplanke L8) |
 | `POST …/voelker/{id}/aufloesen` | `aufloesung` oder `vereinigung` mit `ziel_volk_id`; beendet Belegung und Waagenzuordnung (HB-09) |
 | `POST …/beuten/{id}/aufstellen`, `…/konfiguration` | Stand und Platz bzw. Zargen ab Zeitpunkt |
+| `GET /api/stockkarte/merkmale`, `GET/POST …/checklisten`, `PUT/DELETE …/checklisten/{id}` | Merkmalsbaum und Vorlagen; eigene Checklisten (`name`, `ohne_oeffnen`, `merkmale` als Codes). Unterpunkte bringen ihre Fragen mit; benutzte Listen: neue Fassung bzw. Archiv |
+| `GET/POST /api/stockkarte/kontrolle` | Blatt aller Völker (`zeit`) bzw. Rundgang speichern: `zeit`, `windel_tage`, `checkliste_version_id`, `eintraege` je Volk (`werte`, `eindruck` 1–3, `aufmerksamkeit`, `notiz`) |
 | `GET …/voelker/{id}/beute?zeit=`, `PUT …/beuten/{id}/aufbau` | Aufbau lesen (mit Verlauf) bzw. speichern: `zargen` von oben nach unten (`art` brut, honig, futter, gitter; `farbe`), Farbe, Typ, Rähmchen je Zarge, Maße. Andere Zargen oder Rähmchenzahl = Umbau ab `zeit` mit Maßnahme; `berichtigen` ändert nur die Angabe |
 | `POST /api/verwaltung/geraete`, `PUT …/geraete/{id}` | Gerät (TTN-Gerätename) anlegen bzw. Art, Modell, DevEUI ändern; Geräte, die schon gesendet haben, legt der Importer selbst an |
 | `POST …/geraete/{id}/zuordnen` | ab Zeitpunkt an ein Volk (Stockwaage) oder einen Stand (Umweltgerät); ohne Ziel nur beenden |
@@ -113,6 +117,8 @@ Fehler: 400 bei ungültiger Zeit, Zeitraum über 400 Tage oder unbekannter Messg
 - **Bienenstand** (Übersicht): je Stand die Beuten nebeneinander („Stand“), als Kacheln oder Liste, Hinweis bei veralteten Messungen; Meldungen der Datenquellen nach Art (Geräte ohne Zuordnung, unbenannte Felder, Zuordnungen). Steuerfelder des Funkformats (`Format`, `Messzeit_unix`, `Status.*`) zählen nicht als unbenannt.
 - **Bedienung allgemein**: Läuft die Sitzung ab, fragt die Seite das Passwort darüber ab und wiederholt die Aktion; Eingaben bleiben. Server nicht erreichbar oder mit älterem Code: verständliche Meldung statt „Failed to fetch“ bzw. „unbekannter Endpunkt“. Zeitraum „bis“ = Ende des Ortstags. Diagramme folgen dem dunklen Schema.
 - **Gestaltung** nach dem Designentwurf „Bienenlogger Weboberfläche“ (16.10.2026): Navigation oben, weiße Karten auf ruhigem Grund, Messwerte in IBM Plex Mono (falls installiert, sonst Systemschrift), dunkles Farbschema nach Systemeinstellung.
+- **Kontrolle:** ein Blatt für alle Völker, Spalten nach gewählter Checkliste; Milbenfall als ein Punkt davon, tägliche Zählungen schließen aneinander an.
+- **Checklisten** (Vorbild BEEP): eigene Listen aus dem vollständigen BEEP-Baum, Vorlagen je Jahreszeit.
 - **Beute gestalten** (Vorbild BEEP): Zargen hinzufügen, ziehen, färben, entfernen; Farbe und Format der Beute; Umbau oder nur berichtigen; bisheriger Aufbau.
 - **Volk-Cockpit** (nach dem Entwurf):
   - Kennzahlen Gewicht, Brutnest, Milbenfall, Durchsicht.

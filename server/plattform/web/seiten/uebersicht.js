@@ -2,32 +2,25 @@
 // Copyright (C) 2026 Philipp Schnabel
 // Bienenstand-Dashboard nach Designentwurf v0.3 (Seite 1) und Konzept 0.2 §6: Standleiste (Wetter, Boden),
 // Handlungsbedarf, Völker auf dem Stand, als Kacheln oder Liste (umschaltbar, sortierbar, Kennzahlen
-// wählbar), Beute mit Zargen, Farben und Königin (Vorbild BEEP, ../beute.js), drei getrennte Status je Volk: Stockkarte, Technik, Varroa.
+// wählbar), Beute mit Zargen, Farben und Königin (Vorbild BEEP, ../beute.js), drei Status je Volk: Kontrolle (Urteil des Imkers), Technik, Milbenfall.
+// Der Milbenfall ist Teil der Kontrolle (seiten/kontrolle.js), kein eigener Handlungsbedarf „behandeln“.
 // „Keine Messquelle“ ist grau, nie rot. Gerätenamen erscheinen hier nicht (nur auf der Seite Datenquellen).
 import { defineComponent } from '../vendor/vue.esm-browser.prod.js';
 import { holen } from '../api.js';
 import { zahl, zeitText } from '../diagramm.js';
-import { handlungsGruppen, veraltet } from '../kennzahlen.js';
+import { EINDRUCK, handlungsGruppen, kontrollStatus, milbenStatus, strengster, veraltet } from '../kennzahlen.js';
 import { aufbauText, koeniginFarbe } from '../beute.js';
 import { Beutenbild } from './beutenbild.js';
 import { Zustand } from './komponenten.js';
 
 const RICHTUNG = ['N', 'NO', 'O', 'SO', 'S', 'SW', 'W', 'NW'];
-const TAG = 86400000;
-const KENNZAHLEN = [['gewicht', 'Gewicht'], ['bilanz', 'Tagesbilanz'], ['varroa', 'Varroa'], ['durchsicht', 'Durchsicht'], ['aufgaben', 'Aufgaben']];
-const SORTIERUNG = [['platz', 'Platz am Stand'], ['name', 'Name'], ['gewicht', 'Gewicht'], ['varroa', 'Milbenfall'], ['durchsicht', 'letzte Durchsicht']];
+const KENNZAHLEN = [['gewicht', 'Gewicht'], ['bilanz', 'Tagesbilanz'], ['durchsicht', 'Kontrolle'], ['varroa', 'Milbenfall'], ['aufgaben', 'Aufgaben']];
+const SORTIERUNG = [['platz', 'Platz am Stand'], ['name', 'Name'], ['gewicht', 'Gewicht'], ['varroa', 'Milbenfall'], ['durchsicht', 'letzte Kontrolle']];
 
 function speicher(schluessel, vorgabe) {
   try { const w = localStorage.getItem('bienenstand.' + schluessel); return w === null ? vorgabe : JSON.parse(w); } catch { return vorgabe; }
 }
 function merken(schluessel, wert) { try { localStorage.setItem('bienenstand.' + schluessel, JSON.stringify(wert)); } catch { /* privat */ } }
-
-// Varroa-Ampel (vereinfacht nach LWG, natürlicher Milbenfall pro Tag): < 5 grün, 5–10 gelb, > 10 rot
-export function varroaStatus(v) {
-  if (!v || v.milben_pro_tag === null || v.milben_pro_tag === undefined) return ['grau', 'keine Zählung'];
-  const m = v.milben_pro_tag;
-  return [m > 10 ? 'rot' : m >= 5 ? 'warn' : 'ok', `${zahl(m, 1)} Milben/Tag`];
-}
 
 export default defineComponent({
   components: { Beutenbild, Zustand },
@@ -56,7 +49,7 @@ export default defineComponent({
       </p>
       <article v-for="s in staende" :key="s.id" class="stand">
         <header><h2>{{ s.name }}</h2><span class="klein">{{ s.voelker.length }} {{ s.voelker.length === 1 ? 'Volk' : 'Völker' }}</span>
-          <a class="rechts" :href="'#/stand/' + s.id + '/umwelt' + abfrage">Umwelt</a></header>
+          <a v-if="s.voelker.length" class="rechts" :href="'#/kontrolle?stand=' + s.id">Kontrolle</a><a :class="{ rechts: !s.voelker.length }" :href="'#/stand/' + s.id + '/umwelt' + abfrage">Umwelt</a></header>
 
         <div class="standleiste" v-if="leiste(s).length">
           <a v-for="w in leiste(s)" :key="w.titel" :href="'#/stand/' + s.id + '/umwelt' + abfrage" class="wert-kurz" :title="w.zeit ? 'Stand ' + zeitText(w.zeit) : ''">
@@ -76,10 +69,10 @@ export default defineComponent({
             <span class="balkenholz"></span>
             <span class="platztext"><span class="platzname">{{ v.name }}</span>
               <span v-if="kennzahlen.includes('gewicht') && v.messquellen" class="zahl klein">{{ zahl(v.gewicht_kg, 1) }} kg</span>
-              <span class="ampel" role="img" :aria-label="ampelText(v)" :title="ampelText(v)"><i :class="stockkarte(v)[0]"></i><i :class="technik(v)[0]"></i><i :class="varroa(v.varroa)[0]"></i></span></span>
+              <span class="ampel" role="img" :aria-label="ampelText(v)" :title="ampelText(v)"><i :class="kontrollPunkt(v)"></i><i :class="technik(v)[0]"></i></span></span>
           </a>
         </div>
-        <p v-if="ansicht === 'stand' && s.voelker.length" class="klein standlegende">Punkte: Durchsicht, Messung, Varroa. <span class="ampel"><i class="ok"></i></span> in Ordnung <span class="ampel"><i class="warn"></i></span> beachten <span class="ampel"><i class="rot"></i></span> dringend <span class="ampel"><i></i></span> keine Angabe</p>
+        <p v-if="ansicht === 'stand' && s.voelker.length" class="klein standlegende">Punkte: Kontrolle (mit Milbenfall), Messung. <span class="ampel"><i class="ok"></i></span> in Ordnung <span class="ampel"><i class="warn"></i></span> beachten <span class="ampel"><i class="rot"></i></span> dringend <span class="ampel"><i></i></span> keine Angabe</p>
         <div v-if="s.voelker.length && ansicht === 'kacheln'" class="kacheln">
           <div v-for="v in sortiert(s.voelker)" :key="v.id" class="kachel volkkachel" :class="{ veraltet: technik(v)[0] === 'warn' }">
             <div class="kachelkopf"><a class="kachelziel" :href="'#/volk/' + v.id + abfrage"><strong>{{ v.name }}</strong></a>
@@ -92,9 +85,9 @@ export default defineComponent({
                   {{ v.tagesbilanz.bilanz_kg >= 0 ? '+' : '' }}{{ zahl(v.tagesbilanz.bilanz_kg, 2) }} kg am {{ tag(v.tagesbilanz.tag) }}
                   <em v-if="v.tagesbilanz.mit_eingriff" title="Maßnahme an diesem Tag: Sprung nicht biologisch deuten">Eingriff</em></span>
                 <div class="status">
-                  <span class="chip" :class="stockkarte(v)[0]" title="Stockkarte: letzte Durchsicht">{{ stockkarte(v)[1] }}</span>
+                  <span v-if="kennzahlen.includes('durchsicht')" class="chip" :class="kontrolle(v)[0]" :title="v.kontrolle?.notiz || 'letzte Kontrolle, Zählung oder Durchsicht'">{{ kontrolle(v)[1] }}</span>
                   <span class="chip" :class="technik(v)[0]" title="Technik: Messquelle">{{ technik(v)[1] }}</span>
-                  <span v-if="kennzahlen.includes('varroa')" class="chip" :class="varroa(v.varroa)[0]" title="Varroa: letzte Windelzählung (Ampel vereinfacht nach LWG)">{{ varroa(v.varroa)[1] }}</span>
+                  <span v-if="kennzahlen.includes('varroa')" class="chip" :class="varroa(v.varroa)[0]" title="Milbenfall: letzte Windelzählung (Einordnung vereinfacht nach LWG)">{{ varroa(v.varroa)[1] }}</span>
                 </div>
               </div>
             </div>
@@ -106,13 +99,13 @@ export default defineComponent({
         <div v-if="s.voelker.length && ansicht === 'liste'" style="overflow-x: auto"><table class="tabelle volkliste">
           <thead><tr><th>Volk</th><th colspan="2">Beute</th><th>Königin</th>
             <th v-if="kennzahlen.includes('gewicht')" class="zahl">Gewicht</th><th v-if="kennzahlen.includes('bilanz')" class="zahl">Tagesbilanz</th>
-            <th>Stockkarte</th><th>Technik</th><th v-if="kennzahlen.includes('varroa')">Varroa</th><th v-if="kennzahlen.includes('aufgaben')">Aufgaben</th></tr></thead>
+            <th v-if="kennzahlen.includes('durchsicht')">Kontrolle</th><th>Technik</th><th v-if="kennzahlen.includes('varroa')">Milbenfall</th><th v-if="kennzahlen.includes('aufgaben')">Aufgaben</th></tr></thead>
           <tbody><tr v-for="v in sortiert(s.voelker)" :key="v.id">
             <td><a :href="'#/volk/' + v.id + abfrage">{{ v.name }}</a></td><td><a v-if="v.beute" :href="'#/volk/' + v.id + '/beute'" title="Beute gestalten"><Beutenbild :beute="v.beute" :mass="0.45" /></a></td><td class="beutentext">{{ beutenText(v) }}</td>
             <td><span v-if="v.koenigin" class="punkt" :style="{ background: koeniginFarbe(v.koenigin) }"></span> {{ v.koenigin ? (v.koenigin.farbe || '') + ' ' + (v.koenigin.jahrgang || '') : '–' }}</td>
             <td v-if="kennzahlen.includes('gewicht')" class="zahl">{{ v.messquellen ? zahl(v.gewicht_kg, 1) + ' kg' : '–' }}</td>
             <td v-if="kennzahlen.includes('bilanz')" class="zahl">{{ v.tagesbilanz ? (v.tagesbilanz.bilanz_kg >= 0 ? '+' : '') + zahl(v.tagesbilanz.bilanz_kg, 2) : '–' }}</td>
-            <td><span class="chip" :class="stockkarte(v)[0]">{{ stockkarte(v)[1] }}</span></td>
+            <td v-if="kennzahlen.includes('durchsicht')"><span class="chip" :class="kontrolle(v)[0]">{{ kontrolle(v)[1] }}</span></td>
             <td><span class="chip" :class="technik(v)[0]">{{ technik(v)[1] }}</span></td>
             <td v-if="kennzahlen.includes('varroa')"><span class="chip" :class="varroa(v.varroa)[0]">{{ varroa(v.varroa)[1] }}</span></td>
             <td v-if="kennzahlen.includes('aufgaben')">{{ v.aufgaben_offen.length ? v.aufgaben_offen.length + ', nächste ' + datum(v.aufgaben_offen[0].faellig_am) : '–' }}</td>
@@ -139,20 +132,17 @@ export default defineComponent({
       return teile.filter(Boolean).join(' · ');
     },
     koeniginFarbe,
-    ampelText(v) { return `${this.stockkarte(v)[1]}, ${this.technik(v)[1]}, Varroa: ${varroaStatus(v.varroa)[1]}`; },
-    stockkarte(v) {
-      if (!v.letzte_durchsicht) return ['grau', 'keine Durchsicht'];
-      const tage = Math.floor((this.bezug - Date.parse(v.letzte_durchsicht)) / TAG);
-      return [tage > 30 ? 'warn' : 'ok', tage <= 0 ? 'Durchsicht heute' : `Durchsicht vor ${tage} T`];
-    },
+    ampelText(v) { return `${this.kontrolle(v)[1]}, ${milbenStatus(v.varroa)[1]}, ${this.technik(v)[1]}`; },
+    kontrolle(v) { return kontrollStatus(v.kontrolle, this.bezug); },
+    kontrollPunkt(v) { return strengster(this.kontrolle(v)[0], milbenStatus(v.varroa)[0]); },
     technik(v) {
       if (!v.messquellen) return ['grau', 'keine Messquelle'];
       return veraltet(v.letzte_messung, this.bezug) ? ['warn', 'Messung ' + (v.letzte_messung ? zeitText(v.letzte_messung).slice(0, 6) : 'fehlt')] : ['ok', 'Messung aktuell'];
     },
-    varroa: varroaStatus,
+    varroa: milbenStatus,
     sortiert(voelker) {
       const s = this.sortierung, w = (v) => ({ name: v.name, gewicht: -(v.gewicht_kg ?? -1e9), varroa: -(v.varroa?.milben_pro_tag ?? -1),
-        durchsicht: v.letzte_durchsicht ? Date.parse(v.letzte_durchsicht) : 0, platz: v.platz ?? 1e9 })[s];
+        durchsicht: v.kontrolle?.zeit ? Date.parse(v.kontrolle.zeit) : 0, platz: v.platz ?? 1e9 })[s];
       return [...voelker].sort((a, b) => (w(a) < w(b) ? -1 : w(a) > w(b) ? 1 : a.name.localeCompare(b.name, 'de', { numeric: true })));
     },
     // Standleiste: kurze Werte aus api/staende (umwelt.werte); Boden je Tiefe
@@ -176,13 +166,16 @@ export default defineComponent({
         aus.push({ titel: 'Boden ' + (w.tiefe_cm !== null ? zahl(w.tiefe_cm, 0) + ' cm' : (w.bezeichnung || '')), wert: zahl(w.wert, 1) + ' °C', zeit: w.zeit });
       return aus;
     },
-    // Handlungsbedarf: fällige Aufgaben, Varroa rot, Messquelle ohne aktuelle Messung, lange keine Durchsicht
+    // Handlungsbedarf: „braucht Aufmerksamkeit“, Eindruck nicht gut, hoher Milbenfall, fällige Aufgaben, Messquelle ohne aktuelle Messung
     handlungsbedarf(s) {
       const heute = new Date(this.bezug).toISOString().slice(0, 10), aus = [];
       for (const v of s.voelker) {
         for (const a of v.aufgaben_offen) if (String(a.faellig_am) <= heute) aus.push({ stufe: 'warn', art: 'Aufgabe', volk: v, text: `${a.text} (fällig ${this.datum(a.faellig_am)})` });
-        const [st, txt] = varroaStatus(v.varroa);
-        if (st === 'rot') aus.push({ stufe: 'rot', art: 'Varroa', volk: v, zusatz: `${txt} am ${zeitText(v.varroa.bis).slice(0, 6)}` });
+        const k = v.kontrolle;
+        if (k?.aufmerksamkeit || (k?.eindruck && k.eindruck < 3)) aus.push({ stufe: this.kontrolle(v)[0], art: 'Kontrolle', volk: v, zusatz: zeitText(k.urteil_zeit).slice(0, 6),
+          text: [k.aufmerksamkeit ? 'braucht Aufmerksamkeit' : EINDRUCK[k.eindruck][1], (k.notiz || '').split('\n')[0].slice(0, 90)].filter(Boolean).join(' – ') });
+        const [st, txt] = milbenStatus(v.varroa);
+        if (st === 'rot') aus.push({ stufe: 'rot', art: 'Kontrolle', volk: v, text: 'hoher Milbenfall', zusatz: `${txt} am ${zeitText(v.varroa.bis).slice(0, 6)}` });
         const [tk, ttxt] = this.technik(v);
         if (tk === 'warn') aus.push({ stufe: 'warn', art: 'Technik', volk: v, text: 'keine aktuelle Messung', zusatz: 'letzte ' + ttxt.replace('Messung ', '') });
       }

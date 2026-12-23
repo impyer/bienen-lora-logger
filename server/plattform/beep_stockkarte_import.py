@@ -142,7 +142,9 @@ def milben_je_tag(text):
 
 
 JA = ("Yes", True, 1)
-BELEGT = {"Bienenvolk > Brut > Brutwaben", "Bienenvolk > Brut > Status > Alle Stadien",
+EINDRUCK = {"8-(": 1, "8-|": 2, "8-)": 3}                       # General impression (Smileys)
+MERKMALE = ["stifte", "offene_brut", "verdeckelte_brut", "brutwaben", "futterwaben"]    # was durchsicht() als Wert ablegt
+BELEGT = {"General impression", "Needs attention", "Bienenvolk > Brut > Brutwaben", "Bienenvolk > Brut > Status > Alle Stadien",
           "Futter > Vorrat > Honig > Anzahl der Rähmchen", "Notes", "Reminder", "Reminder date",
           "Störungen > Varroa > Zählung", "Störungen > Zählung > Varroa > natürlicher Fall",
           "Störungen > Zählung > Varroa > Anmerkung", "Störungen > Varroa > Behandlung",
@@ -251,8 +253,10 @@ class Import:
         behandlung = i.get("Störungen > Varroa > Behandlung") in JA or i.get("Störungen > Behandlung > Varroa > Heilmittel")
         fuetterung = i.get("Futter > Fütterung > Menge (Gewicht)") or i.get("Futter > Fütterung > Typ")
         d_id = None
-        if werte or notiz or behandlung or fuetterung or i.get("Reminder"):
-            d_id = sk.durchsicht_anlegen(self.cur, [volk_id], zeit, genau, version_id, notiz, werte)[0]
+        eindruck = EINDRUCK.get(i.get("General impression"))
+        achtung = i.get("Needs attention") in JA if i.get("Needs attention") not in (None, "") else None
+        if werte or notiz or behandlung or fuetterung or eindruck or achtung is not None or i.get("Reminder"):
+            d_id = sk.durchsicht_anlegen(self.cur, [volk_id], zeit, genau, version_id, notiz, werte, eindruck, achtung)[0]
             self.cur.execute("UPDATE durchsicht SET quelle = 'beep_import' WHERE id = %s", (d_id,))
             self.ref_setzen("inspection", i["Inspection_id"], "durchsicht", d_id)
             self.b["durchsicht"] += 1
@@ -308,6 +312,10 @@ class Import:
         if inspektionen:
             beginn = zeit_ortszeit(inspektionen[0]["Created at"])[0]
             version_id = sk.checkliste_uebernehmen(self.cur, beginn)
+            if not set(MERKMALE) <= {m["code"] for m in sk.version_merkmale(self.cur, version_id)}:
+                # Der Imker hat „Durchsicht“ umgestaltet: eigene Liste, damit alle Werte Platz finden
+                eigene = next((c for c in sk.checklisten(self.cur) if c["name"] == "BEEP-Import"), None)
+                version_id = eigene["version_id"] if eigene else sk.checkliste_anlegen(self.cur, "BEEP-Import", MERKMALE, beginn)["version_id"]
             for i in inspektionen:
                 if i["Hive_id"] not in voelker:
                     self.b["uebergangen"] += 1

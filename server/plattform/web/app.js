@@ -8,6 +8,8 @@
 //   #/datenquellen          unbenannte Felder, Zuordnungen, Import
 //   #/verwaltung            Stammdaten pflegen: Stände, Völker, Beuten, Geräte, Kanäle (Phase C, Teil 1)
 //   #/stockkarte            Durchsicht, Maßnahme, Varroa, Aufgabe erfassen und bearbeiten (Phase C, Teil 2)
+//   #/kontrolle             Völkerkontrolle: Rundgang über alle Völker auf einem Blatt (?stand=1)
+//   #/checklisten           Checklisten gestalten (Vorbild BEEP)
 //   #/analysen              Messwerte frei wählen und überlagern (seiten/auswerten.js)
 //   #/analysen?ansicht=gewicht  Gewichtsvergleich (Nachtmedian, Tagesbilanz, Summen; Vorbild beelogger)
 import { createApp, defineComponent, reactive } from './vendor/vue.esm-browser.prod.js';
@@ -17,6 +19,8 @@ import Datenquellen from './seiten/datenquellen.js';
 import Analysen from './seiten/analysen.js';
 import Aufbau from './seiten/aufbau.js';
 import Auswerten from './seiten/auswerten.js';
+import Checklisten from './seiten/checklisten.js';
+import Kontrolle from './seiten/kontrolle.js';
 import Uebersicht from './seiten/uebersicht.js';
 import Stockkarte from './seiten/stockkarte.js';
 import Verwaltung from './seiten/verwaltung.js';
@@ -29,12 +33,12 @@ function routeLesen() {
 }
 
 const route = reactive(routeLesen());
-const NAVIGATION = [['/', 'Bienenstand'], ['/analysen', 'Analysen & Vergleich'], ['/stockkarte', 'Stockkarte'],
+const NAVIGATION = [['/', 'Bienenstand'], ['/kontrolle', 'Kontrolle'], ['/analysen', 'Analysen & Vergleich'], ['/stockkarte', 'Stockkarte'],
                     ['/datenquellen', 'Datenquellen'], ['/verwaltung', 'Verwaltung']];
 window.addEventListener('hashchange', () => Object.assign(route, routeLesen()));
 
 const Wurzel = defineComponent({
-  components: { Analysen, Anmelden, Aufbau, Auswerten, Datenquellen, Stockkarte, Uebersicht, Umwelt, Verwaltung, Volk },
+  components: { Analysen, Anmelden, Aufbau, Auswerten, Checklisten, Datenquellen, Kontrolle, Stockkarte, Uebersicht, Umwelt, Verwaltung, Volk },
   data: () => ({ route, angemeldet: null, navigation: NAVIGATION, standHinweis: null, wartende: [] }),
   template: `
     <header class="kopf">
@@ -67,6 +71,8 @@ const Wurzel = defineComponent({
       if ((m = p.match(/^\/stand\/(\d+)\/umwelt$/))) return { komponente: 'Umwelt', props: { id: Number(m[1]) } };
       if (p === '/datenquellen') return { komponente: 'Datenquellen', props: {} };
       if (p === '/verwaltung') return { komponente: 'Verwaltung', props: {} };
+      if (p === '/checklisten') return { komponente: 'Checklisten', props: {} };
+      if (p === '/kontrolle') return { komponente: 'Kontrolle', props: {} };
       if (p === '/stockkarte') return { komponente: 'Stockkarte', props: {} };
       if (p === '/analysen' && this.route.query.ansicht === 'gewicht') return { komponente: 'Analysen', props: {} };
       // bleibt beim Ändern der Auswahl stehen und lädt selbst nach, sonst flackert die Seite bei jedem Häkchen
@@ -75,7 +81,7 @@ const Wurzel = defineComponent({
     },
   },
   methods: {
-    aktiv(ziel) { const p = this.route.pfad; return ziel === '/' ? (p === '/' || p.startsWith('/volk/') || p.startsWith('/stand/')) : p.startsWith(ziel); },
+    aktiv(ziel) { const p = this.route.pfad; return ziel === '/' ? (p === '/' || p.startsWith('/volk/') || p.startsWith('/stand/')) : p.startsWith(ziel) || (ziel === '/stockkarte' && p === '/checklisten'); },
     fehler(e) { if (e instanceof NichtAngemeldet) this.angemeldet = false; },
     navigieren(q) {
       const neu = { ...this.route.query, ...q };

@@ -14,7 +14,7 @@ if [ -z "${BIENEN_PYTHON:-}" ] && [ -x /opt/bienen/venv/bin/python ]; then PY=/o
 W="$(mktemp -d)"
 trap 'rm -rf "$W"' EXIT
 export PYTHONDONTWRITEBYTECODE=1
-"$PY" synthetisch.py --dsn "$DSN" --verzeichnis "$W/daten" > "$W/laden.log" || { cat "$W/laden.log"; exit 1; }
+"$PY" synthetisch.py --dsn "$DSN" --verzeichnis "$W/daten" --rundgaenge > "$W/laden.log" || { cat "$W/laden.log"; exit 1; }
 "$PY" - "$W" "$DSN" <<'PY'
 import json, secrets, sys
 sys.path.insert(0, ".")
@@ -27,6 +27,7 @@ with open(f"{w}/demo.toml", "w", encoding="utf-8") as f:
 print(f"\nPasswort für die Beispieldaten: {pw}")
 PY
 echo "Bienenstand: http://127.0.0.1:$PORT/#/?zeit=2026-10-31T22:00:00Z"
+echo "Kontrolle:   http://127.0.0.1:$PORT/#/kontrolle?zeit=2026-11-01T11:00:00Z"
 echo "Analysen:    http://127.0.0.1:$PORT/#/analysen?bis=2026-10-31T23:00:00Z"
 echo "Beenden mit Strg+C"
 BIENEN_PLATTFORM_CONFIG="$W/demo.toml" "$PY" -m uvicorn --factory api.app:erstellen --host 127.0.0.1 --port "$PORT" --log-level warning

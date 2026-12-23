@@ -16,7 +16,7 @@ export const VOLKFARBEN = ['#1f4e79', '#c2410c', '#2e7d32', '#7b3fa0', '#9a5b00'
 
 // Ereignismarken: Buchstabe, Farbe und Name je Art (Legende unter dem Diagramm)
 export const MARKEN = {
-  durchsicht: ['D', '#1f4e79', 'Durchsicht'], behandlung: ['B', '#b42318', 'Behandlung'], fuetterung: ['F', '#9a5b00', 'Fütterung'],
+  durchsicht: ['D', '#1f4e79', 'Durchsicht'], kontrolle: ['K', '#3f6b4f', 'Kontrolle'], behandlung: ['B', '#b42318', 'Behandlung'], fuetterung: ['F', '#9a5b00', 'Fütterung'],
   ernte: ['E', '#2e7d32', 'Ernte'], zarge_auf: ['Z', '#475569', 'Zarge auf'], zarge_ab: ['Z', '#475569', 'Zarge ab'],
   umsetzen: ['U', '#7b3fa0', 'Umsetzen'], tarieren: ['T', '#5b635e', 'Tarieren'], sonstiges: ['M', '#5b635e', 'Maßnahme'],
   varroa: ['V', '#9f1239', 'Varroa'], vereinigung: ['E', '#0f766e', 'Volk-Ereignis'], aufloesung: ['E', '#0f766e', 'Volk-Ereignis'],
@@ -53,9 +53,11 @@ export function ereignisListe(e) {
     const [b, farbe, name] = MARKEN[art] || MARKEN.sonstiges;
     aus.push({ art, zeit: Date.parse(zeit), bis: bis ? Date.parse(bis) : null, buchstabe: b, farbe, name, text, nurDatum, schluessel });
   };
-  for (const d of e?.durchsichten || []) nimm('durchsicht', d.zeit, d.notiz || '', d.zeitgenauigkeit === 'nur_datum', 'durchsicht:' + d.id);
+  for (const d of e?.durchsichten || []) nimm(d.kontrolle ? 'kontrolle' : 'durchsicht', d.zeit, d.notiz || '', d.zeitgenauigkeit === 'nur_datum', 'durchsicht:' + d.id);
   for (const m of e?.massnahmen || []) nimm(m.art, m.von, [m.mittel, m.notiz].filter(Boolean).join(' · '), m.zeitgenauigkeit === 'nur_datum', 'massnahme:' + m.id, m.bis);
-  for (const v of e?.varroa || []) nimm('varroa', v.bis, `${v.milben} Milben`, v.zeitgenauigkeit === 'nur_datum', 'varroa:' + v.id);
+  // tägliche Zählung: Der Milbenfall hat ein eigenes Feld; viele V-Marken würden die übrigen verdecken
+  const viele = (e?.varroa || []).length > 5;
+  for (const v of e?.varroa || []) if (!viele || (v.milben_pro_tag ?? null) === null) nimm('varroa', v.bis, `${v.milben} Milben`, v.zeitgenauigkeit === 'nur_datum', 'varroa:' + v.id);
   for (const v of e?.volk_ereignisse || []) nimm(v.art, v.zeit, v.art);
   return aus.sort((a, b) => a.zeit - b.zeit);
 }

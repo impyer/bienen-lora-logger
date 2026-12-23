@@ -10,7 +10,7 @@ Alle Funktionen laufen in der Transaktion des Aufrufers.
 import json
 from datetime import date, timedelta
 
-from .katalog import CHECKLISTE, CHECKLISTE_GRUPPEN, CHECKLISTE_NAME
+from .katalog import CHECKLISTE_NAME, KATALOG, VORLAGEN_LISTEN, WINDEL
 from .stammdaten import Konflikt, NichtGefunden
 
 EINE_MINUTE = timedelta(minutes=1)
@@ -36,49 +36,176 @@ def volk_pruefen(cur, volk_id, zeit):
 
 # ---------------------------------------------------------------- Checkliste
 
-def checkliste_uebernehmen(cur, gueltig_ab):
-    """Merkmale der Standard-Checkliste anlegen (vorhandene Codes bleiben) und die Checkliste anlegen bzw. eine neue
-    Version, wenn sich die Merkmalsfolge gegenüber der aktuellen Version unterscheidet. Rückgabe: Version (id)."""
-    gruppen = {}
-    for code, name in CHECKLISTE_GRUPPEN:
-        cur.execute("INSERT INTO merkmal(code, name, eingabetyp) VALUES (%s, %s, 'gruppe') ON CONFLICT (code) DO NOTHING",
-                    (code, name))
-        gruppen[code] = _eins(cur, "SELECT id FROM merkmal WHERE code = %s", (code,))
-    ids = []
-    for code, name, typ, einheit, optionen, gruppe in CHECKLISTE:
-        cur.execute("""INSERT INTO merkmal(code, name, eltern_id, eingabetyp, einheit, optionen)
-                       VALUES (%s, %s, %s, %s, %s, %s::jsonb) ON CONFLICT (code) DO NOTHING""",
-                    (code, name, gruppen[gruppe], typ, einheit, json.dumps(optionen, ensure_ascii=False) if optionen else None))
-        ids.append(_eins(cur, "SELECT id FROM merkmal WHERE code = %s", (code,)))
-    cur.execute("INSERT INTO checkliste(name) VALUES (%s) ON CONFLICT (name) DO NOTHING", (CHECKLISTE_NAME,))
-    liste = _eins(cur, "SELECT id FROM checkliste WHERE name = %s", (CHECKLISTE_NAME,))
-    cur.execute("""SELECT v.id, v.version, array_agg(m.merkmal_id ORDER BY m.reihenfolge) AS merkmale
+KATALOG_NACH_CODE = {m["code"]: m for m in KATALOG}
+
+
+def _vorfahren(code):
+    """Codes über einem Katalogmerkmal, das nächste zuerst."""
+    m = KATALOG_NACH_CODE.get(code)
+    while m and m["eltern"]:
+        yield m["eltern"]
+        m = KATALOG_NACH_CODE[m["eltern"]]
+
+
+def _merkmale_anlegen(cur, codes):
+    """Merkmale des Katalogs samt Gruppen und Eltern anlegen; Name, Gliederung und Beschreibung folgen dem Katalog, der
+    Eingabetyp eines vorhandenen Merkmals bleibt (gespeicherte Werte hängen daran). Rückgabe {code: id}; Codes, die
+    nicht im Katalog stehen, müssen in der Datenbank vorhanden sein."""
+    noetig = {x for c in codes for x in (c, *_vorfahren(c))}
+    ids = {}
+    for m in KATALOG:
+        if m["code"] in noetig:
+            ids[m["code"]] = _eins(cur, """
+                INSERT INTO merkmal(code, name, eltern_id, eingabetyp, einheit, optionen, beschreibung, quelle, auffaellig)
+                VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s)
+                ON CONFLICT (code) DO UPDATE SET name = excluded.name, eltern_id = excluded.eltern_id, optionen = excluded.optionen,
+                    beschreibung = excluded.beschreibung, quelle = excluded.quelle, auffaellig = excluded.auffaellig
+                RETURNING id""", (m["code"], m["name"], ids.get(m["eltern"]), m["eingabetyp"], m["einheit"],
+                                  json.dumps(m["optionen"], ensure_ascii=False) if m["optionen"] else None, m["beschreibung"],
+                                  m["quelle"], m["auffaellig"]))
+    for c in codes:
+        if KATALOG_NACH_CODE.get(c, {}).get("eingabetyp") == "gruppe":
+            raise Konflikt(f"{KATALOG_NACH_CODE[c]['name']} ist eine Gruppe, kein Merkmal")
+        if c not in ids:
+            ids[c] = _eins(cur, "SELECT id FROM merkmal WHERE code = %s AND eingabetyp <> 'gruppe'", (c,))
+            if ids[c] is None:
+                raise Konflikt(f"Merkmal {c} unbekannt")
+    return ids
+
+
+def _mit_eltern(codes):
+    """Reihenfolge der Auswahl ohne Doppelte; ein Unterpunkt bringt die Fragen über ihm mit (davor)."""
+    aus = []
+    for c in codes:
+        oben = [x for x in _vorfahren(c) if KATALOG_NACH_CODE[x]["eingabetyp"] != "gruppe"]
+        for x in (*reversed(oben), c):
+            if x not in aus:
+                aus.append(x)
+    return aus
+
+
+def _version_setzen(cur, liste, codes, gueltig_ab):
+    """Merkmalsfolge der Liste setzen. Unverändert: dieselbe Version. Schon benutzt: neue Version, damit alte Einträge
+    ihre Fassung behalten (K-10); sonst wird die Version ersetzt. Rückgabe: Version (id)."""
+    codes = _mit_eltern(codes)
+    if not codes:
+        raise Konflikt("mindestens ein Merkmal ankreuzen")
+    alle = _merkmale_anlegen(cur, codes)
+    ids = [alle[c] for c in codes]
+    if len(ids) != len(set(ids)):
+        raise Konflikt("Merkmal doppelt")
+    cur.execute("""SELECT v.id, v.version, array_agg(m.merkmal_id ORDER BY m.reihenfolge) AS merkmale,
+                          EXISTS (SELECT 1 FROM durchsicht d WHERE d.checkliste_version_id = v.id) AS benutzt
                    FROM checkliste_version v LEFT JOIN checkliste_merkmal m ON m.version_id = v.id
                    WHERE v.checkliste_id = %s GROUP BY v.id ORDER BY v.version DESC LIMIT 1""", (liste,))
     aktuell = cur.fetchone()
     if aktuell and list(aktuell["merkmale"]) == ids:
         return aktuell["id"]
-    version = (aktuell["version"] + 1) if aktuell else 1
-    vid = _eins(cur, "INSERT INTO checkliste_version(checkliste_id, version, gueltig_ab) VALUES (%s, %s, %s) RETURNING id",
-                (liste, version, gueltig_ab))
+    if aktuell and not aktuell["benutzt"]:
+        vid = aktuell["id"]
+        cur.execute("DELETE FROM checkliste_merkmal WHERE version_id = %s", (vid,))
+    else:
+        vid = _eins(cur, "INSERT INTO checkliste_version(checkliste_id, version, gueltig_ab) VALUES (%s, %s, %s) RETURNING id",
+                    (liste, aktuell["version"] + 1 if aktuell else 1, gueltig_ab))
     cur.executemany("INSERT INTO checkliste_merkmal(version_id, merkmal_id, reihenfolge) VALUES (%s, %s, %s)",
                     [(vid, mid, i) for i, mid in enumerate(ids, start=1)])
     return vid
 
 
+def checkliste_uebernehmen(cur, gueltig_ab, name=CHECKLISTE_NAME):
+    """Checkliste aus der gleichnamigen Vorlage anlegen. Gibt es sie schon, bleibt sie, wie der Imker sie gestaltet hat.
+    Rückgabe: aktuelle Version (id)."""
+    vorlage = next((v for v in VORLAGEN_LISTEN if v[0] == name), None)
+    if vorlage is None:
+        raise NichtGefunden(f"Vorlage {name} unbekannt")
+    v = _eins(cur, """SELECT v.id FROM checkliste c JOIN checkliste_version v ON v.checkliste_id = c.id
+                      WHERE c.name = %s AND NOT c.archiviert ORDER BY v.version DESC LIMIT 1""", (name,))
+    return v or checkliste_anlegen(cur, name, vorlage[3], gueltig_ab, vorlage[1])["version_id"]
+
+
+def _name_pruefen(cur, name, ausser=None):
+    name = (name or "").strip()
+    if not name:
+        raise Konflikt("Name fehlt")
+    if _eins(cur, "SELECT id FROM checkliste WHERE lower(name) = lower(%s) AND id IS DISTINCT FROM %s", (name, ausser)):
+        raise Konflikt(f"Eine Checkliste „{name}“ gibt es schon")
+    return name
+
+
+def checkliste_anlegen(cur, name, codes, gueltig_ab, ohne_oeffnen=False):
+    liste = _eins(cur, "INSERT INTO checkliste(name, ohne_oeffnen) VALUES (%s, %s) RETURNING id",
+                  (_name_pruefen(cur, name), ohne_oeffnen))
+    return {"id": liste, "version_id": _version_setzen(cur, liste, codes, gueltig_ab)}
+
+
+def checkliste_aendern(cur, liste, name, codes, gueltig_ab, ohne_oeffnen=False):
+    if _eins(cur, "SELECT id FROM checkliste WHERE id = %s AND NOT archiviert", (liste,)) is None:
+        raise NichtGefunden("Checkliste unbekannt")
+    cur.execute("UPDATE checkliste SET name = %s, ohne_oeffnen = %s WHERE id = %s",
+                (_name_pruefen(cur, name, liste), ohne_oeffnen, liste))
+    return {"id": liste, "version_id": _version_setzen(cur, liste, codes, gueltig_ab)}
+
+
+def checkliste_loeschen(cur, liste):
+    """Unbenutzte Liste löschen; eine benutzte wird archiviert, damit ihre Einträge lesbar bleiben."""
+    if _eins(cur, "SELECT id FROM checkliste WHERE id = %s AND NOT archiviert", (liste,)) is None:
+        raise NichtGefunden("Checkliste unbekannt")
+    if _eins(cur, """SELECT 1 FROM durchsicht d JOIN checkliste_version v ON v.id = d.checkliste_version_id
+                     WHERE v.checkliste_id = %s LIMIT 1""", (liste,)):
+        cur.execute("UPDATE checkliste SET archiviert = true, name = name || ' (archiviert ' || id || ')' WHERE id = %s", (liste,))
+        return "archiviert"
+    cur.execute("DELETE FROM checkliste_merkmal WHERE version_id IN (SELECT id FROM checkliste_version WHERE checkliste_id = %s)", (liste,))
+    cur.execute("DELETE FROM checkliste_version WHERE checkliste_id = %s", (liste,))
+    cur.execute("DELETE FROM checkliste WHERE id = %s", (liste,))
+    return "geloescht"
+
+
+def _einordnen(m, alle):
+    """Gliederung eines Merkmals: Hauptgruppe, Gruppe (mehrere Ebenen mit ›) und eltern = nächste Frage darüber (Code)."""
+    gruppen, eltern, e = [], None, alle.get(m["eltern"])
+    while e:
+        if e["eingabetyp"] != "gruppe":
+            eltern, gruppen = eltern or e["code"], []        # Gruppen innerhalb einer Frage zählen nicht zur Gliederung
+        else:
+            gruppen.append(e["name"])
+        e = alle.get(e["eltern"])
+    return {"hauptgruppe": gruppen[-1] if gruppen else None, "gruppe": " › ".join(reversed(gruppen[:-1])) or None, "eltern": eltern}
+
+
+def _gliederung(cur):
+    cur.execute("""SELECT m.id, m.code, m.name, m.eingabetyp, e.code AS eltern FROM merkmal m LEFT JOIN merkmal e ON e.id = m.eltern_id""")
+    zeilen = cur.fetchall()
+    alle = {r["code"]: r for r in zeilen}
+    return {r["id"]: _einordnen(r, alle) for r in zeilen}
+
+
+def version_merkmale(cur, version_id, gliederung=None):
+    """Merkmale einer Checklistenversion in ihrer Reihenfolge, mit Gruppen, Eingabetyp, Optionen und Beschreibung."""
+    gliederung = gliederung or _gliederung(cur)
+    cur.execute("""SELECT m.id, m.code, m.name, m.eingabetyp, m.einheit, m.optionen, m.beschreibung, m.quelle, m.auffaellig, cm.pflicht
+                   FROM checkliste_merkmal cm JOIN merkmal m ON m.id = cm.merkmal_id
+                   WHERE cm.version_id = %s ORDER BY cm.reihenfolge""", (version_id,))
+    return [{**m, **gliederung[m["id"]]} for m in cur.fetchall()]
+
+
 def checklisten(cur):
-    """Aktuelle Version jeder Checkliste mit ihren Merkmalen (Gruppe, Eingabetyp, Optionen)."""
-    cur.execute("""SELECT DISTINCT ON (c.id) c.id AS checkliste_id, c.name, v.id AS version_id, v.version, v.gueltig_ab
+    """Aktuelle Version jeder nicht archivierten Checkliste mit ihren Merkmalen."""
+    cur.execute("""SELECT DISTINCT ON (c.id) c.id AS checkliste_id, c.name, c.ohne_oeffnen, v.id AS version_id, v.version, v.gueltig_ab,
+                          (SELECT count(*) FROM durchsicht d JOIN checkliste_version x ON x.id = d.checkliste_version_id
+                           WHERE x.checkliste_id = c.id) AS eintraege
                    FROM checkliste c JOIN checkliste_version v ON v.checkliste_id = c.id
-                   ORDER BY c.id, v.version DESC""")
+                   WHERE NOT c.archiviert ORDER BY c.id, v.version DESC""")
     aus = cur.fetchall()
+    gliederung = _gliederung(cur) if aus else None
     for c in aus:
-        cur.execute("""SELECT m.id, m.code, m.name, m.eingabetyp, m.einheit, m.optionen, g.name AS gruppe, cm.pflicht
-                       FROM checkliste_merkmal cm JOIN merkmal m ON m.id = cm.merkmal_id
-                       LEFT JOIN merkmal g ON g.id = m.eltern_id
-                       WHERE cm.version_id = %s ORDER BY cm.reihenfolge""", (c["version_id"],))
-        c["merkmale"] = cur.fetchall()
+        c["merkmale"] = version_merkmale(cur, c["version_id"], gliederung)
     return aus
+
+
+def merkmalskatalog():
+    """Katalog und Vorlagen für den Checklisten-Editor: Baum mit Gruppen in Katalogreihenfolge."""
+    return {"merkmale": [{**m, "ueber": m["eltern"], **_einordnen(m, KATALOG_NACH_CODE)} for m in KATALOG],
+            "vorlagen": [{"name": n, "ohne_oeffnen": o, "beschreibung": b, "merkmale": _mit_eltern(c)} for n, o, b, c in VORLAGEN_LISTEN]}
 
 
 def _wert_spalten(merkmal, wert):
@@ -88,13 +215,17 @@ def _wert_spalten(merkmal, wert):
         if not isinstance(wert, bool):
             raise Konflikt(f"{name}: ja oder nein erwartet")
         return None, None, wert
-    if typ in ("zahl", "ganzzahl", "bewertung"):
+    if typ in ("zahl", "ganzzahl", "bewertung", "smileys"):
         if isinstance(wert, bool) or not isinstance(wert, (int, float)):
             raise Konflikt(f"{name}: Zahl erwartet")
         if typ != "zahl" and int(wert) != wert:
             raise Konflikt(f"{name}: ganze Zahl erwartet")
         if typ == "bewertung" and not 1 <= wert <= 5:
             raise Konflikt(f"{name}: Bewertung 1 bis 5")
+        if typ == "smileys" and wert not in (1, 2, 3):
+            raise Konflikt(f"{name}: 1 (schlecht) bis 3 (gut)")
+        if merkmal.get("einheit") == "%" and not 0 <= wert <= 100:
+            raise Konflikt(f"{name}: 0 bis 100 %")
         if typ == "ganzzahl" and wert < 0:
             raise Konflikt(f"{name}: nicht negativ")
         return wert, None, None
@@ -102,6 +233,11 @@ def _wert_spalten(merkmal, wert):
         if wert not in (merkmal["optionen"] or []):
             raise Konflikt(f"{name}: unbekannte Auswahl {wert!r}")
         return None, wert, None
+    if typ == "mehrfach":                       # mehrere Auswahlpunkte, gespeichert als Text mit „; “ getrennt
+        wahl = [w for w in str(wert).split("; ")] if isinstance(wert, str) else list(wert) if isinstance(wert, list) else None
+        if not wahl or any(w not in (merkmal["optionen"] or []) for w in wahl):
+            raise Konflikt(f"{name}: unbekannte Auswahl {wert!r}")
+        return None, "; ".join(o for o in merkmal["optionen"] if o in wahl), None
     if typ == "datum":
         try:
             date.fromisoformat(str(wert))
@@ -121,25 +257,28 @@ def _werte_schreiben(cur, durchsicht_id, version_id, werte):
         return 0
     if version_id is None:
         raise Konflikt("Werte brauchen eine Checkliste")
-    cur.execute("""SELECT m.id, m.code, m.name, m.eingabetyp, m.optionen FROM checkliste_merkmal cm
+    cur.execute("""SELECT m.id, m.code, m.name, m.eingabetyp, m.einheit, m.optionen FROM checkliste_merkmal cm
                    JOIN merkmal m ON m.id = cm.merkmal_id WHERE cm.version_id = %s""", (version_id,))
-    merkmale = {m["code"]: m for m in cur.fetchall()}
+    vorhanden = {m["code"]: m for m in cur.fetchall()}
     n = 0
     for code, wert in werte.items():
+        if code == WINDEL:
+            raise Konflikt("Milbenfall gehört in die Varroa-Messung")
         if wert is None or wert == "":
             continue
-        if code not in merkmale:
+        if code not in vorhanden:
             raise Konflikt(f"Merkmal {code} gehört nicht zur Checkliste")
-        z, t, b = _wert_spalten(merkmale[code], wert)
+        z, t, b = _wert_spalten(vorhanden[code], wert)
         cur.execute("INSERT INTO durchsicht_wert(durchsicht_id, merkmal_id, wert_zahl, wert_text, wert_bool) VALUES (%s, %s, %s, %s, %s)",
-                    (durchsicht_id, merkmale[code]["id"], z, t, b))
+                    (durchsicht_id, vorhanden[code]["id"], z, t, b))
         n += 1
     return n
 
 
 # ---------------------------------------------------------------- Durchsicht
 
-def durchsicht_anlegen(cur, volk_ids, zeit, zeitgenauigkeit="exakt", version_id=None, notiz=None, werte=None):
+def durchsicht_anlegen(cur, volk_ids, zeit, zeitgenauigkeit="exakt", version_id=None, notiz=None, werte=None, eindruck=None,
+                       aufmerksamkeit=None):
     if not volk_ids:
         raise Konflikt("mindestens ein Volk wählen")
     if version_id is not None and _eins(cur, "SELECT id FROM checkliste_version WHERE id = %s", (version_id,)) is None:
@@ -147,23 +286,24 @@ def durchsicht_anlegen(cur, volk_ids, zeit, zeitgenauigkeit="exakt", version_id=
     ids = []
     for v in volk_ids:
         volk_pruefen(cur, v, zeit)
-        d = _eins(cur, """INSERT INTO durchsicht(volk_id, zeit, zeitgenauigkeit, checkliste_version_id, notiz)
-                          VALUES (%s, %s, %s, %s, %s) RETURNING id""", (v, zeit, zeitgenauigkeit, version_id, notiz))
+        d = _eins(cur, """INSERT INTO durchsicht(volk_id, zeit, zeitgenauigkeit, checkliste_version_id, notiz, eindruck, aufmerksamkeit)
+                          VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                  (v, zeit, zeitgenauigkeit, version_id, notiz, eindruck, aufmerksamkeit))
         _werte_schreiben(cur, d, version_id, werte)
         ids.append(d)
     return ids
 
 
-def durchsicht_aendern(cur, durchsicht_id, zeit, zeitgenauigkeit=None, notiz=None, werte=None):
-    """Zeit, Notiz und Werte ersetzen. Eine geänderte Zeit gilt als exakt, wenn keine Zeitgenauigkeit angegeben ist."""
+def durchsicht_aendern(cur, durchsicht_id, zeit, zeitgenauigkeit=None, notiz=None, werte=None, eindruck=None, aufmerksamkeit=None):
+    """Zeit, Notiz, Eindruck und Werte ersetzen. Eine geänderte Zeit gilt als exakt, wenn keine Zeitgenauigkeit angegeben ist."""
     cur.execute("SELECT volk_id, zeit, zeitgenauigkeit, checkliste_version_id FROM durchsicht WHERE id = %s", (durchsicht_id,))
     alt = cur.fetchone()
     if alt is None:
         raise NichtGefunden("Durchsicht unbekannt")
     volk_pruefen(cur, alt["volk_id"], zeit)
     genau = zeitgenauigkeit or ("exakt" if zeit != alt["zeit"] else alt["zeitgenauigkeit"])
-    cur.execute("UPDATE durchsicht SET zeit = %s, zeitgenauigkeit = %s, notiz = %s WHERE id = %s",
-                (zeit, genau, notiz, durchsicht_id))
+    cur.execute("UPDATE durchsicht SET zeit = %s, zeitgenauigkeit = %s, notiz = %s, eindruck = %s, aufmerksamkeit = %s WHERE id = %s",
+                (zeit, genau, notiz, eindruck, aufmerksamkeit, durchsicht_id))
     cur.execute("DELETE FROM durchsicht_wert WHERE durchsicht_id = %s", (durchsicht_id,))
     _werte_schreiben(cur, durchsicht_id, alt["checkliste_version_id"], werte)
     return genau
@@ -181,13 +321,18 @@ def durchsicht_loeschen(cur, durchsicht_id):
 
 
 def durchsicht(cur, durchsicht_id):
-    cur.execute("""SELECT d.id, d.volk_id, v.name AS volk, d.zeit, d.zeitgenauigkeit, d.notiz, d.quelle,
-                          d.checkliste_version_id FROM durchsicht d JOIN volk v ON v.id = d.volk_id WHERE d.id = %s""",
+    cur.execute("""SELECT d.id, d.volk_id, v.name AS volk, d.zeit, d.zeitgenauigkeit, d.notiz, d.quelle, d.eindruck, d.aufmerksamkeit,
+                          d.checkliste_version_id, c.name AS checkliste
+                   FROM durchsicht d JOIN volk v ON v.id = d.volk_id
+                   LEFT JOIN checkliste_version cv ON cv.id = d.checkliste_version_id
+                   LEFT JOIN checkliste c ON c.id = cv.checkliste_id WHERE d.id = %s""",
                 (durchsicht_id,))
     d = cur.fetchone()
     if d is None:
         raise NichtGefunden("Durchsicht unbekannt")
     d["werte"] = durchsicht_werte(cur, [durchsicht_id]).get(durchsicht_id, [])
+    # Fassung der Checkliste von damals; der Milbenfall steht in einem eigenen Eintrag
+    d["merkmale"] = [m for m in version_merkmale(cur, d["checkliste_version_id"]) if m["code"] != WINDEL]
     return d
 
 

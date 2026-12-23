@@ -146,13 +146,15 @@ else:
             k = {r["name"]: (r["farbe"], r["jahrgang"], r["begattet"]) for r in
                  q("SELECT v.name, k.farbe, k.jahrgang, k.begattet FROM koenigin k JOIN koenigin_volk kv ON kv.koenigin_id = k.id JOIN volk v ON v.id = kv.volk_id")}
             pruefe("Königinnen (Jahrgang aus Geburtsdatum vor Name)", k == {"Volk 5": ("Blau", 2025, True), "Volk 8": ("Weiß", 2025, None)}, k)
-            d = q("""SELECT d.id, v.name, d.zeit, d.zeitgenauigkeit, d.notiz, d.quelle FROM durchsicht d JOIN volk v ON v.id = d.volk_id ORDER BY d.zeit""")
+            d = q("""SELECT d.id, v.name, d.zeit, d.zeitgenauigkeit, d.notiz, d.quelle, d.eindruck, d.aufmerksamkeit FROM durchsicht d JOIN volk v ON v.id = d.volk_id ORDER BY d.zeit""")
             pruefe("Durchsichten: reine Varroa-Zählung und gelöschte ohne Durchsicht", len(d) == 4 and all(x["quelle"] == "beep_import" for x in d), d)
             w = {r["code"]: r["w"] for r in q("""SELECT m.code, coalesce(x.wert_zahl::text, x.wert_bool::text, x.wert_text) AS w
                      FROM durchsicht_wert x JOIN merkmal m ON m.id = x.merkmal_id WHERE x.durchsicht_id = %s""", (d[0]["id"],))}
             pruefe("Werte: Brutwaben, Futterwaben", w == {"brutwaben": "2", "futterwaben": "8"}, w)
             pruefe("Notiz: Original + alles ohne Gegenstück wörtlich", d[0]["notiz"].splitlines() ==
-                   ["Stocktemperatur oben: 26 °C", "BEEP: General impression: 8-|", "BEEP: Bienenvolk > Königin > Anwesenheit: ja"], d[0]["notiz"])
+                   ["Stocktemperatur oben: 26 °C", "BEEP: Bienenvolk > Königin > Anwesenheit: ja"], d[0]["notiz"])
+            urteil = [(x["eindruck"], x["aufmerksamkeit"]) for x in d]
+            pruefe("Eindruck (8-|) und „braucht Aufmerksamkeit“ in eigenen Feldern", (2, None) in urteil and (None, True) in urteil, urteil)
             pruefe("Alle Stadien → Stifte, offene und verdeckelte Brut", {r["code"] for r in q("""SELECT m.code FROM durchsicht_wert x
                      JOIN merkmal m ON m.id = x.merkmal_id WHERE x.durchsicht_id = %s AND x.wert_bool""", (d[2]["id"],))}
                    == {"stifte", "offene_brut", "verdeckelte_brut"})

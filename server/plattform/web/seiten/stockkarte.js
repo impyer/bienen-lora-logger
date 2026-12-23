@@ -8,6 +8,8 @@ import { defineComponent } from '../vendor/vue.esm-browser.prod.js';
 import { holen, senden } from '../api.js';
 import { jetztOrtszeit, ortszeitNachUtc, zeitText } from '../diagramm.js';
 import { istZeitpunkt } from '../kennzahlen.js';
+import { gueltigeWerte } from '../checkliste.js';
+import { ChecklistenFormular, JaNein, Smileys } from './merkmal.js';
 import { Zustand } from './komponenten.js';
 
 const ARTEN = [['durchsicht', 'Durchsicht'], ['massnahme', 'Maßnahme'], ['varroa', 'Varroa'], ['aufgabe', 'Aufgabe']];
@@ -20,17 +22,18 @@ const ortszeit = (iso) => (iso ? jetztOrtszeit(Date.parse(iso)) : '');
 
 function leer(art = 'durchsicht') {
   const jetzt = jetztOrtszeit();
-  return { art, zeit: jetzt, vorgabe: jetzt, genau: 'exakt', notiz: '', werte: {},
+  return { art, zeit: jetzt, vorgabe: jetzt, genau: 'exakt', notiz: '', werte: {}, eindruck: null, aufmerksamkeit: null, windelTage: 1,
+           erinnerung: { text: '', faellig: heute(7) },
            massnahme: { art: 'behandlung', bis: '', mittel: '', menge: '', einheit: '' },
            varroa: { methode: 'windel', von: jetztOrtszeit(Date.now() - 3 * 86400000), milben: '' },
            aufgabe: { faellig: heute(7), text: '' } };
 }
 
 export default defineComponent({
-  components: { Zustand },
+  components: { ChecklistenFormular, JaNein, Smileys, Zustand },
   props: { route: Object },
   emits: ['fehler'],
-  data: () => ({ staende: [], liste: null, aufgaben: [], gewaehlt: [], f: leer(), bearbeiten: null, laden: true,
+  data: () => ({ staende: [], listen: [], liste: null, aufgaben: [], gewaehlt: [], f: leer(), bearbeiten: null, laden: true,
                  fehler: '', meldung: '', laeuft: false, arten: ARTEN, massnahmen: MASSNAHMEN, genauigkeiten: GENAU }),
   template: `
     <section class="stockkarte">
@@ -41,6 +44,7 @@ export default defineComponent({
         <div v-if="!bearbeiten" class="reiter" role="tablist">
           <button v-for="[a, t] in arten" :key="a" role="tab" :aria-selected="f.art === a" :class="{ aktiv: f.art === a }" @click="f.art = a">{{ t }}</button>
         </div>
+        <p v-if="!bearbeiten" class="klein">Alle Völker auf einmal, jedes mit eigenen Werten: <a href="#/kontrolle">Kontrolle</a></p>
         <fieldset v-if="!bearbeiten" class="voelker">
           <legend>Völker</legend>
           <p v-if="!staende.length" class="leer">Noch keine Völker. In der <a href="#/verwaltung">Verwaltung</a> anlegen.</p>
@@ -59,24 +63,16 @@ export default defineComponent({
           </template>
 
           <template v-if="f.art === 'durchsicht'">
-            <p v-if="!liste" class="leer">Noch keine Checkliste. <button type="button" @click="checklisteUebernehmen">Standard-Checkliste übernehmen</button></p>
-            <template v-else>
-              <template v-for="(gruppe, gname) in gruppen" :key="gname">
-                <h2>{{ gname }}</h2>
-                <div v-for="m in gruppe" :key="m.code" class="merkmal">
-                  <span class="name">{{ m.name }}<small v-if="m.einheit" class="klein"> ({{ m.einheit }})</small></span>
-                  <span v-if="m.eingabetyp === 'janein'" class="knoepfe">
-                    <button type="button" :class="{ aktiv: f.werte[m.code] === true }" @click="setzen(m.code, true)">ja</button>
-                    <button type="button" :class="{ aktiv: f.werte[m.code] === false }" @click="setzen(m.code, false)">nein</button></span>
-                  <span v-else-if="m.eingabetyp === 'bewertung'" class="knoepfe">
-                    <button v-for="n in 5" :key="n" type="button" :class="{ aktiv: f.werte[m.code] === n }" @click="setzen(m.code, n)">{{ n }}</button></span>
-                  <select v-else-if="m.eingabetyp === 'liste'" v-model="f.werte[m.code]" :aria-label="m.name"><option :value="undefined">–</option><option v-for="o in m.optionen" :value="o">{{ o }}</option></select>
-                  <input v-else-if="m.eingabetyp === 'zahl' || m.eingabetyp === 'ganzzahl'" type="number" inputmode="decimal" min="0" :step="m.eingabetyp === 'zahl' ? 'any' : 1" v-model.number="f.werte[m.code]" :aria-label="m.name">
-                  <input v-else-if="m.eingabetyp === 'datum'" type="date" v-model="f.werte[m.code]" :aria-label="m.name">
-                  <textarea v-else v-model="f.werte[m.code]" rows="2" :aria-label="m.name"></textarea>
-                </div>
-              </template>
-            </template>
+            <p v-if="!listen.length && !bearbeiten" class="leer">Noch keine Checkliste. <button type="button" @click="checklisteUebernehmen">Standard-Checkliste übernehmen</button> oder <a href="#/checklisten">selbst zusammenstellen</a></p>
+            <label v-if="listen.length && !bearbeiten">Checkliste
+              <span class="zeile"><select :value="liste?.version_id" @change="listeWaehlen(Number($event.target.value))" aria-label="Checkliste"><option v-for="l in listen" :key="l.version_id" :value="l.version_id">{{ l.name }}</option></select>
+                <a :href="'#/checklisten' + (liste ? '?liste=' + liste.checkliste_id : '')">bearbeiten</a></span></label>
+            <ChecklistenFormular v-if="merkmale.length" :merkmale="merkmale" :werte="f.werte" />
+            <label v-if="merkmale.some((m) => m.code === 'milben_windel')" class="zeile">Windel lag <input type="number" v-model.number="f.windelTage" min="0.5" max="60" step="0.5" aria-label="Liegedauer in Tagen"> Tage</label>
+            <section class="hauptgruppe allgemein"><h2>Allgemein</h2>
+              <div class="merkmale">
+                <div class="merkmal"><span class="name">Eindruck</span><Smileys v-model="f.eindruck" name="Eindruck" /></div>
+                <div class="merkmal"><span class="name">Braucht Aufmerksamkeit</span><JaNein v-model="f.aufmerksamkeit" name="Braucht Aufmerksamkeit" auffaellig /></div></div></section>
           </template>
 
           <template v-if="f.art === 'massnahme'">
@@ -99,6 +95,8 @@ export default defineComponent({
           </template>
 
           <label v-if="f.art !== 'aufgabe'">Notiz <textarea v-model="f.notiz" rows="3" aria-label="Notiz"></textarea></label>
+          <label v-if="f.art === 'durchsicht' && !bearbeiten">Erinnerung <span class="zeile"><input v-model.trim="f.erinnerung.text" maxlength="500" placeholder="für die nächste Durchsicht" aria-label="Erinnerung">
+            <input type="date" v-model="f.erinnerung.faellig" :required="!!f.erinnerung.text" aria-label="Erinnerung am"></span></label>
           <div class="zeile">
             <button type="submit" class="haupt" :disabled="laeuft || (!bearbeiten && !gewaehlt.length)">Speichern{{ !bearbeiten && gewaehlt.length > 1 ? ' (' + gewaehlt.length + ' Völker)' : '' }}</button>
             <button v-if="bearbeiten" type="button" class="gefahr" @click="loeschen">Löschen</button>
@@ -117,16 +115,13 @@ export default defineComponent({
     </section>`,
   computed: {
     heute: () => heute(),
-    gruppen() {
-      const g = {};
-      for (const m of this.liste?.merkmale || []) (g[m.gruppe || 'Weitere'] ||= []).push(m);
-      return g;
-    },
+    // beim Bearbeiten die Fassung der Checkliste von damals
+    merkmale() { return (this.bearbeiten ? this.bearbeiten.merkmale : this.liste?.merkmale) || []; },
   },
   methods: {
     zeitText,
     datum(t) { return t.slice(8, 10) + '.' + t.slice(5, 7) + '.'; },
-    setzen(code, wert) { this.f.werte[code] = this.f.werte[code] === wert ? undefined : wert; },
+    listeWaehlen(version) { this.liste = this.listen.find((l) => l.version_id === version) || null; try { localStorage.setItem('stockkarte.liste', this.liste?.name || ''); } catch { /* privat */ } },
     alleAmStand(s) { this.gewaehlt = [...new Set([...this.gewaehlt, ...s.voelker.map((v) => v.id)])]; },
     utc(text, name) {
       // unveränderte Vorgabe „jetzt“: sekundengenau, damit ein eben angelegtes Volk schon besteht
@@ -137,10 +132,11 @@ export default defineComponent({
     },
     nutzlast() {
       const f = this.f;
-      const werte = Object.fromEntries(Object.entries(f.werte).filter(([, w]) => w !== undefined && w !== null && w !== ''));
       if (f.art === 'durchsicht') {
-        return { zeit: this.utc(f.zeit, 'Zeit'), zeitgenauigkeit: f.genau, notiz: f.notiz || null, werte,
-                 ...(this.bearbeiten ? {} : { checkliste_version_id: this.liste?.version_id ?? null }) };
+        return { zeit: this.utc(f.zeit, 'Zeit'), zeitgenauigkeit: f.genau, notiz: f.notiz || null, werte: gueltigeWerte(this.merkmale, f.werte),
+                 eindruck: f.eindruck, aufmerksamkeit: f.aufmerksamkeit,
+                 ...(this.bearbeiten ? {} : { checkliste_version_id: this.liste?.version_id ?? null, windel_tage: f.windelTage || 1,
+                   erinnerung: f.erinnerung.text ? { text: f.erinnerung.text, faellig_am: f.erinnerung.faellig } : null }) };
       }
       if (f.art === 'massnahme') {
         const m = f.massnahme;
@@ -164,7 +160,8 @@ export default defineComponent({
           this.meldung = 'Geändert.';
         } else {
           const r = await senden(`stockkarte/${this.pfad()}`, { ...daten, volk_ids: this.gewaehlt });
-          this.meldung = `Gespeichert (${r.ids.length} ${r.ids.length === 1 ? 'Eintrag' : 'Einträge'}).`;
+          const n = r.ids.length + (r.zaehlungen?.length || 0);
+          this.meldung = `Gespeichert (${n} ${n === 1 ? 'Eintrag' : 'Einträge'}).`;
           const art = this.f.art;
           this.f = leer(art);
         }
@@ -187,14 +184,20 @@ export default defineComponent({
     async checklisteUebernehmen() {
       try {
         await senden('stockkarte/checkliste/standard', { zeit: new Date().toISOString() });
-        this.liste = (await holen('stockkarte/checklisten'))[0] || null;
+        this.listen = await holen('stockkarte/checklisten');
+        this.listeVorwaehlen();
       } catch (e) { this.$emit('fehler', e); this.fehler = e.message; }
+    },
+    listeVorwaehlen() {
+      let zuletzt = '';
+      try { zuletzt = localStorage.getItem('stockkarte.liste'); } catch { /* privat */ }
+      this.liste = this.listen.find((l) => l.name === zuletzt) || this.listen.find((l) => !l.ohne_oeffnen) || this.listen[0] || null;
     },
     eintragLaden(art, e) {
       const f = leer(art);
       f.genau = e.zeitgenauigkeit;
       if (art === 'durchsicht') {
-        f.zeit = ortszeit(e.zeit); f.notiz = e.notiz || '';
+        f.zeit = ortszeit(e.zeit); f.notiz = e.notiz || ''; f.eindruck = e.eindruck; f.aufmerksamkeit = e.aufmerksamkeit;
         for (const w of e.werte) f.werte[w.code] = w.wert;
       } else if (art === 'massnahme') {
         f.zeit = ortszeit(e.von); f.notiz = e.notiz || '';
@@ -211,7 +214,8 @@ export default defineComponent({
       const q = this.route.query;
       const [staende, listen, aufgaben] = await Promise.all([holen('staende'), holen('stockkarte/checklisten'), holen('stockkarte/aufgaben')]);
       this.staende = staende.filter((s) => s.voelker.length);
-      this.liste = listen[0] || null;
+      this.listen = listen;
+      this.listeVorwaehlen();
       this.aufgaben = aufgaben;
       if (q.art && q.id) {
         this.bearbeiten = await holen(`stockkarte/eintrag/${q.art}/${q.id}`);

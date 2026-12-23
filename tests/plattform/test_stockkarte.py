@@ -64,8 +64,40 @@ def _():
     assert _wert_spalten(m("datum"), "2026-10-20") == (None, "2026-10-20", None)
     assert "Datum" in konflikt(_wert_spalten, m("datum"), "20.10.2026")
     assert "keinen Wert" in konflikt(_wert_spalten, m("gruppe"), "x")
-    codes = [c[0] for c in katalog.CHECKLISTE]
-    assert len(codes) == len(set(codes)) and {c[5] for c in katalog.CHECKLISTE} <= {g for g, _ in katalog.CHECKLISTE_GRUPPEN}
+    assert _wert_spalten(m("smileys"), 3) == (3, None, None) and "1 (schlecht)" in konflikt(_wert_spalten, m("smileys"), 0)
+    prozent = {**m("zahl"), "einheit": "%"}
+    assert _wert_spalten(prozent, 12.5) == (12.5, None, None) and "0 bis 100" in konflikt(_wert_spalten, prozent, 101)
+    orte = m("mehrfach", ["in der Beute", "unter der Beute", "vor der Beute"])
+    assert _wert_spalten(orte, ["vor der Beute", "in der Beute"]) == (None, "in der Beute; vor der Beute", None)
+    assert _wert_spalten(orte, "in der Beute; vor der Beute")[1] == "in der Beute; vor der Beute"
+    assert "unbekannte Auswahl" in konflikt(_wert_spalten, orte, ["im Honig"]) and "unbekannte Auswahl" in konflikt(_wert_spalten, orte, [])
+
+
+@test("Katalog: BEEP-Liste vollständig und mit ihren Nummern, Baum geschlossen, Vorlagen nur mit bekannten Merkmalen")
+def _():
+    from api import stockkarte as sk
+    k = {x["code"]: x for x in katalog.KATALOG}
+    assert len(k) == len(katalog.KATALOG), "Code doppelt"
+    beep = {m["beep_id"]: m for m in katalog.BEEP["merkmale"]}
+    assert katalog.BEEP["kategorien_gesamt"] == 551 and len(beep) == 267 and all(m["code"] in k for m in beep.values())
+    # Nummern, die im BEEP-Konto benutzt werden (Projektdokument beep-stockkarte-setup)
+    soll = {264: "Brutwaben", 494: "Futterwaben (Honig)", 955: "Honigwaben", 399: "Königin anwesend", 911: "Milbenfall (Windel)",
+            727: "Varroazählung: Puderzuckermethode", 595: "Varroabehandlung", 845: "Varroabehandlung: Mittel", 885: "Volk vereinigt"}
+    assert {i: beep[i]["name"] for i in soll} == soll
+    assert "Chemisch: Ameisensäure" in beep[845]["optionen"] and "Pilze: Kalkbrut" in beep[515]["optionen"]
+    for x in katalog.KATALOG:
+        assert x["eltern"] is None or list(k).index(x["eltern"]) < list(k).index(x["code"]), x["code"]
+        assert (x["eingabetyp"] in ("liste", "mehrfach")) == bool(x["optionen"]), x["code"]
+        assert not any("; " in o for o in x["optionen"] or []), "Trennzeichen der Mehrfachauswahl"
+    namen = [x["name"] for x in k.values() if x["eingabetyp"] != "gruppe"]
+    assert len(namen) == len(set(namen)), [n for n in set(namen) if namen.count(n) > 1]
+    baum = {x["code"]: x for x in sk.merkmalskatalog()["merkmale"]}
+    assert (baum["beep_807"]["hauptgruppe"], baum["beep_807"]["gruppe"], baum["beep_807"]["eltern"]) == ("Bienenvolk", "Königin", "beep_417")
+    assert baum["beep_383"]["eltern"] == "beep_854", "Unterpunkt einer Gruppe innerhalb einer Frage"
+    for name, _, _, codes in katalog.VORLAGEN_LISTEN:
+        assert len(codes) == len(set(codes)) and all(c in k and k[c]["eingabetyp"] != "gruppe" for c in codes), name
+    # Unterpunkt bringt die Fragen darüber mit
+    assert sk._mit_eltern(["beep_807", "brutwaben"]) == ["beep_412", "beep_417", "beep_807", "brutwaben"]
 
 
 class Keine:
@@ -171,7 +203,8 @@ def _():
     assert post("stockkarte/checkliste/standard", {"zeit": T0.isoformat()})["version_id"] == v1
     liste = holen("stockkarte/checklisten")
     assert len(liste) == 1 and liste[0]["version"] == 1 and len(liste[0]["merkmale"]) == len(katalog.CHECKLISTE)
-    assert liste[0]["merkmale"][0]["gruppe"] == "Königin und Brut"
+    m = liste[0]["merkmale"][0]
+    assert (m["code"], m["hauptgruppe"], m["gruppe"]) == ("koenigin_gesehen", "Bienenvolk", "Königin") and "efsa" in m["quelle"], m
     Z["version"] = v1
 
 
@@ -291,21 +324,152 @@ def _():
     entfernen("stockkarte/durchsichten/99999", 404)
 
 
-@test("Checkliste geändert: neue Version, alte Durchsichten behalten ihre Version (K-10)", db=True)
+@test("Checkliste geändert: neue Version, alte Durchsichten behalten ihre Fassung (K-10); unbenutzte Fassung wird ersetzt", db=True)
 def _():
     import psycopg
     alt = Z["version"]
-    katalog.CHECKLISTE.append(("bauerneuerung", "Bauerneuerung", "janein", None, None, "g_volk"))
-    try:
-        neu = post("stockkarte/checkliste/standard", {"zeit": "2027-03-01T00:00:00Z"})["version_id"]
-    finally:
-        katalog.CHECKLISTE.pop()
+    liste = holen("stockkarte/checklisten")[0]
+    codes = [m["code"] for m in liste["merkmale"]]
+    daten = {"name": "Durchsicht", "ohne_oeffnen": False, "merkmale": codes}
+    pfad = f"stockkarte/checklisten/{liste['checkliste_id']}"
+    assert liste["eintraege"] >= 1 and post(pfad, daten, methode="put")["version_id"] == alt, "unverändert: dieselbe Version"
+    neu = post(pfad, {**daten, "merkmale": codes[1:] + ["beep_807"]}, methode="put")["version_id"]
     assert neu != alt
     liste = holen("stockkarte/checklisten")[0]
-    assert liste["version"] == 2 and liste["merkmale"][-1]["code"] == "bauerneuerung"
+    assert liste["version"] == 2 and [m["code"] for m in liste["merkmale"]] == codes[1:] + ["beep_412", "beep_417", "beep_807"]
+    assert post(pfad, {**daten, "merkmale": codes[1:]}, methode="put")["version_id"] == neu, "noch unbenutzt: keine dritte Version"
+    e = holen(f"stockkarte/eintrag/durchsicht/{Z['d2']}")
+    assert e["checkliste_version_id"] == alt and [m["code"] for m in e["merkmale"]] == codes, "Bearbeiten zeigt die Fassung von damals"
     with psycopg.connect(DSN) as con:
-        v = con.execute("SELECT checkliste_version_id FROM bienen.durchsicht WHERE id = %s", (Z["d2"],)).fetchone()[0]
-    assert v == alt
+        assert con.execute("SELECT checkliste_version_id FROM bienen.durchsicht WHERE id = %s", (Z["d2"],)).fetchone()[0] == alt
+    # „Standard übernehmen“ setzt die gestaltete Liste nicht zurück
+    assert post("stockkarte/checkliste/standard", {"zeit": "2027-03-01T00:00:00Z"})["version_id"] == neu
+    post(pfad, daten, methode="put")
+
+
+@test("Checklisten: eigene anlegen, umbenennen, duplizieren, löschen bzw. archivieren; falsche Angaben → 409/422", db=True)
+def _():
+    k = holen("stockkarte/merkmale")
+    assert len([m for m in k["merkmale"] if m["eingabetyp"] != "gruppe"]) > 220 and "BEEP-Standard" in [v["name"] for v in k["vorlagen"]]
+    beep = next(v for v in k["vorlagen"] if v["name"] == "BEEP-Standard")
+    a = post("stockkarte/checklisten", {"name": "Mein BEEP", "merkmale": beep["merkmale"]})
+    da = {x["name"]: x for x in holen("stockkarte/checklisten")}
+    assert [m["code"] for m in da["Mein BEEP"]["merkmale"]] == beep["merkmale"] and da["Mein BEEP"]["eintraege"] == 0
+    assert "gibt es schon" in post("stockkarte/checklisten", {"name": "mein beep", "merkmale": ["brutwaben"]}, 409)["detail"]
+    assert "unbekannt" in post("stockkarte/checklisten", {"name": "X", "merkmale": ["kaffee"]}, 409)["detail"]
+    assert "Gruppe" in post("stockkarte/checklisten", {"name": "X", "merkmale": ["beep_149"]}, 409)["detail"]
+    post("stockkarte/checklisten", {"name": "X", "merkmale": []}, 422)
+    assert "X" not in {x["name"] for x in holen("stockkarte/checklisten")}, "keine Teilanlage"
+    post(f"stockkarte/checklisten/{a['id']}", {"name": "Winter kurz", "ohne_oeffnen": True, "merkmale": ["kotspuren", "beep_463"]}, methode="put")
+    w = {x["name"]: x for x in holen("stockkarte/checklisten")}["Winter kurz"]
+    assert w["checkliste_id"] == a["id"] and w["ohne_oeffnen"] and [m["code"] for m in w["merkmale"]] == ["kotspuren", "beep_463"]
+    assert w["merkmale"][0]["auffaellig"] is True
+    # benutzt → archiviert, der Eintrag bleibt lesbar
+    d = post("stockkarte/durchsichten", {"volk_ids": [Z["v2"]], "zeit": "2026-10-20T10:00:00Z", "checkliste_version_id": w["version_id"],
+                                         "werte": {"kotspuren": True}, "eindruck": 2, "aufmerksamkeit": True,
+                                         "erinnerung": {"faellig_am": "2026-10-27", "text": "Boden ansehen"}})["ids"][0]
+    assert any(x["text"] == "Boden ansehen" and x["volk_id"] == Z["v2"] for x in holen("stockkarte/aufgaben", volk_id=Z["v2"]))
+    assert entfernen(f"stockkarte/checklisten/{a['id']}")["ergebnis"] == "archiviert"
+    assert "Winter kurz" not in {x["name"] for x in holen("stockkarte/checklisten")}
+    e = holen(f"stockkarte/eintrag/durchsicht/{d}")
+    assert (e["eindruck"], e["aufmerksamkeit"], e["werte"][0]["code"], len(e["merkmale"])) == (2, True, "kotspuren", 2), e
+    entfernen(f"stockkarte/checklisten/{a['id']}", 404)
+    b = post("stockkarte/checklisten", {"name": "Winter kurz", "merkmale": ["brutwaben"]})
+    assert entfernen(f"stockkarte/checklisten/{b['id']}")["ergebnis"] == "geloescht"
+    entfernen(f"stockkarte/durchsichten/{d}")
+
+
+# ---------------------------------------------------------------- Völkerkontrolle
+
+def kontrolle(zeit, eintraege, code=200, **mehr):
+    return post("stockkarte/kontrolle", {"zeit": zeit, "eintraege": eintraege, **mehr}, code)
+
+
+def milben(volk, n):
+    return {"volk_id": Z[volk], "werte": {"milben_windel": n}}
+
+
+def blatt(zeit):
+    return {v["name"]: v for s in holen("stockkarte/kontrolle", zeit=zeit) for v in s["voelker"]}
+
+
+@test("Kontrolle: ein Rundgang, je Volk eigene Werte und eigenes Urteil; keine Durchsicht, leere Zeilen übergangen", db=True)
+def _():
+    vorher = len(ereignisse(Z["v1"])["durchsichten"])
+    letzte = blatt("2026-10-25T10:00:00Z")["Volk 1"]["letzte_durchsicht"]
+    r = kontrolle("2026-10-25T11:00:00Z", [
+        {"volk_id": Z["v1"], "werte": {"milben_windel": 3, "wabengassen": 7, "flugbetrieb": "", "beep_463": False}, "eindruck": 3, "aufmerksamkeit": False},
+        milben("v2", 0)])
+    assert r == {"zaehlungen": 2, "kontrollen": 1}, r
+    d = ereignisse(Z["v1"])["durchsichten"]
+    neu = [x for x in d if x["kontrolle"]]
+    assert len(d) == vorher + 1 and len(neu) == 1 and [w["code"] for w in neu[0]["werte"]] == ["wabengassen", "beep_463"], d
+    assert (neu[0]["eindruck"], neu[0]["aufmerksamkeit"]) == (3, False) and not any(x["kontrolle"] for x in ereignisse(Z["v2"])["durchsichten"])
+    b = blatt("2026-10-25T12:00:00Z")
+    v1, v2 = b["Volk 1"], b["Volk 2"]
+    assert v1["kontrolle"]["eindruck"] == 3 and v1["kontrolle"]["zeit"].startswith("2026-10-25T11:00")
+    assert v1["letzte_durchsicht"] == letzte, "Kontrolle ist keine Durchsicht"
+    assert v2["kontrolle"]["zeit"].startswith("2026-10-25T11:00"), "Zählung allein zählt als Kontrolle"
+    assert v2["varroa"]["milben_pro_tag"] == 0 and v1["verlauf"]["letzte_werte"]["wabengassen"]["wert"] == 7
+    assert v1["verlauf"]["letzte_werte"]["beep_463"]["wert"] is False
+    k = {x["name"]: x for x in holen("stockkarte/checklisten")}["Völkerkontrolle"]
+    assert k["ohne_oeffnen"] and k["merkmale"][0]["code"] == "milben_windel" and k["eintraege"] == 1
+
+
+@test("Kontrolle: tägliche Zählung schließt an die vorige an; derselbe Tag noch einmal → 409, nichts gespeichert", db=True)
+def _():
+    # am 26. um 10:30 statt 11:00: Windel lag 23,5 h, nicht 24 h mit Überlappung
+    kontrolle("2026-10-26T10:30:00Z", [milben("v1", 5)])
+    w = max(ereignisse(Z["v1"])["varroa"], key=lambda x: x["bis"])
+    assert (w["von"][:16], w["bis"][:16]) == ("2026-10-25T11:00", "2026-10-26T10:30") and float(w["milben_pro_tag"]) == 5.1, w
+    n = len(ereignisse(Z["v2"])["varroa"])
+    f = kontrolle("2026-10-26T14:00:00Z", [milben("v2", 1), milben("v1", 5)], 409)["detail"]
+    assert "Volk 1" in f and "schon erfasst" in f and "26.10. 11:30" in f, f
+    assert len(ereignisse(Z["v2"])["varroa"]) == n, "alles oder nichts"
+    kontrolle("2026-10-24T11:00:00Z", [milben("v1", 2)])      # Nachtrag davor grenzt an, überlappt nicht
+
+
+@test("Kontrolle: Milbenfall 7 Tage = Milben durch Liegetage, Woche davor getrennt; mehrtägige Windel", db=True)
+def _():
+    kontrolle("2026-10-30T10:30:00Z", [milben("v2", 20)], windel_tage=4)
+    v = blatt("2026-10-31T00:00:00Z")["Volk 2"]["verlauf"]
+    # 20 Milben in 4 Tagen und 0 in 1 Tag: 20 / 5 = 4,0 (nicht Mittel aus 5 und 0 = 2,5)
+    assert (v["milben_7"], v["tage_7"], v["milben_vorher"]) == (4.0, 5.0, None), v
+    v = blatt("2026-11-04T00:00:00Z")["Volk 2"]["verlauf"]
+    assert v["milben_7"] == 5.0 and v["milben_vorher"] == 0.0, v
+
+
+@test("Milbenfall als Punkt einer Durchsicht: landet in der Varroa-Messung, nur für ein einzelnes Volk", db=True)
+def _():
+    k = {x["name"]: x for x in holen("stockkarte/checklisten")}["Völkerkontrolle"]["version_id"]
+    p = {"zeit": "2026-10-15T09:00:00Z", "checkliste_version_id": k, "windel_tage": 2}
+    r = post("stockkarte/durchsichten", {**p, "volk_ids": [Z["v2"]], "werte": {"milben_windel": 7}})
+    assert r["ids"] == [] and len(r["zaehlungen"]) == 1, "nur gezählt: keine Durchsicht"
+    v = next(x for x in ereignisse(Z["v2"])["varroa"] if x["id"] == r["zaehlungen"][0])
+    assert (v["von"][:10], v["milben"], float(v["milben_pro_tag"])) == ("2026-10-13", 7, 3.5)
+    assert "einzelnes Volk" in post("stockkarte/durchsichten", {**p, "zeit": "2026-10-18T09:00:00Z", "volk_ids": [Z["v1"], Z["v2"]], "werte": {"milben_windel": 7}}, 409)["detail"]
+    assert "ganze Zahl" in post("stockkarte/durchsichten", {**p, "zeit": "2026-10-18T09:00:00Z", "volk_ids": [Z["v2"]], "werte": {"milben_windel": 1.5}}, 409)["detail"]
+    entfernen(f"stockkarte/varroa/{v['id']}")
+
+
+@test("Kontrolle: Urteil gilt bis zum nächsten; falsche Angaben, Zukunft, doppeltes Volk, leeres Blatt → 409/422", db=True)
+def _():
+    kontrolle("2026-10-27T11:00:00Z", [{"volk_id": Z["v1"], "aufmerksamkeit": True, "notiz": "unruhig"}])
+    kontrolle("2026-10-28T11:00:00Z", [{"volk_id": Z["v1"], "werte": {"wabengassen": 6}}])
+    k = blatt("2026-10-29T00:00:00Z")["Volk 1"]["kontrolle"]
+    assert (k["aufmerksamkeit"], k["eindruck"], k["notiz"], k["urteil_zeit"][:10], k["zeit"][:10]) == (True, None, "unruhig", "2026-10-27", "2026-10-28"), k
+    v, t = Z["v1"], "2026-10-29T11:00:00Z"
+    assert "unbekannte Auswahl" in kontrolle(t, [{"volk_id": v, "werte": {"flugbetrieb": "wild"}}], 409)["detail"]
+    assert "gehört nicht" in kontrolle(t, [{"volk_id": v, "werte": {"brutwaben": 3}}], 409)["detail"]
+    assert "Zukunft" in kontrolle("2099-01-01T11:00:00Z", [milben("v1", 1)], 409)["detail"]
+    assert "doppelt" in kontrolle(t, [milben("v1", 1)] * 2, 409)["detail"]
+    assert "nichts" in kontrolle(t, [{"volk_id": v, "notiz": "  "}], 409)["detail"]
+    assert "aufgelöst" in kontrolle(t, [milben("v3", 1)], 409)["detail"]
+    assert "ab 0" in kontrolle(t, [milben("v1", -1)], 409)["detail"]
+    kontrolle(t, [{"volk_id": v, "eindruck": 4}], 422)
+    kontrolle(t, [], 422)
+    r = Z["c"].get("/api/stockkarte/kontrolle", params={"zeit": "2026-10-29T11:00:00"})
+    assert r.status_code == 422, "ohne Zeitzone"
 
 
 # ================================================================ Ablauf

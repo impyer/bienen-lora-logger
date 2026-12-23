@@ -149,14 +149,17 @@ try {
     await seite.click('button:has-text("Standard-Checkliste übernehmen")');
     await seite.waitForSelector('.merkmal', { timeout: 10000 });
     await seite.locator('label.volkwahl', { hasText: 'Testvolk' }).locator('input').check();
-    await seite.locator('.merkmal', { hasText: 'Königin gesehen' }).locator('button:has-text("ja")').click();
+    await seite.locator('.merkmal', { hasText: 'Königin anwesend' }).locator('button:has-text("ja")').click();
     await seite.fill('input[aria-label="Brutwaben"]', '6');
-    await seite.locator('.merkmal', { hasText: 'Sanftmut' }).locator('button:has-text("4")').click();
+    await seite.click('[aria-label="Sanftmut"] button[aria-label="4 von 5"]');
+    await seite.click('[aria-label="Eindruck"] button[aria-label="gut"]');
+    await seite.fill('input[aria-label="Erinnerung"]', 'Futter prüfen');
     await seite.click('button.haupt');
     await seite.waitForSelector('.ok:has-text("Gespeichert (1 Eintrag)")', { timeout: 10000 });
     pruefe('Stockkarte: Durchsicht gespeichert', true);
     const breit = await seite.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     pruefe('Stockkarte: kein waagrechtes Scrollen bei 390 px', breit <= 0, `${breit} px zu breit`);
+    pruefe('Stockkarte: Erinnerung wird offene Aufgabe', (await seite.innerText('.aufgaben')).includes('Testvolk: Futter prüfen'));
     schritt = 'Stockkarte Maßnahme';
     await seite.click('.reiter button:has-text("Maßnahme")');
     await seite.locator('label.volkwahl', { hasText: 'Testvolk' }).locator('input').check();
@@ -171,12 +174,55 @@ try {
     await seite.click('.kachel:has-text("Testvolk")');
     await seite.waitForSelector('.chronik li', { timeout: 10000 });
     const sk = await seite.innerText('.chronik');
-    pruefe('Cockpit: Durchsicht mit Werten und Fütterung', sk.includes('Königin gesehen: ja') && sk.includes('Brutwaben 6 Waben')
+    pruefe('Cockpit: Durchsicht mit Werten und Fütterung', sk.includes('Königin anwesend: ja') && sk.includes('Eindruck gut') && sk.includes('Brutwaben 6')
            && sk.includes('Sanftmut 4/5') && sk.includes('Fütterung') && sk.includes('5,0 kg'), sk.slice(0, 400));
     schritt = 'Stockkarte bearbeiten';
     await seite.locator('.chronik li', { hasText: 'Durchsicht' }).locator('a:has-text("bearbeiten")').click();
     await seite.waitForSelector('h1:has-text("Eintrag bearbeiten")', { timeout: 10000 });
     pruefe('Bearbeiten: Werte vorbelegt', await seite.locator('input[aria-label="Brutwaben"]').inputValue() === '6');
+
+    // Checklisten nach dem Vorbild von BEEP: Suche im vollen Baum, Unterpunkt bringt seine Fragen mit, speichern, benutzen
+    schritt = 'Checklisten';
+    await oeffnen('#/checklisten');
+    await seite.click('.vorlage:has-text("Leere Liste")');
+    await seite.fill('input[aria-label="Name der Checkliste"]', 'Schwarmkontrolle');
+    pruefe('Checklisten: voller BEEP-Baum zur Auswahl, Speichern erst mit Merkmal', /2\d\d zur Auswahl/.test(await seite.innerText('.editorraster')) && await seite.isDisabled('.checklisten button.haupt'));
+    await seite.fill('input[type=search]', 'schwarmzellen');
+    const baum = await seite.$$eval('.baum label', (e) => e.map((x) => x.childNodes[1].textContent.trim()));
+    pruefe('Checklisten: Suche findet Unterpunkt samt Fragen darüber', ['Weiselzellen', 'Schwarmzellen', 'Anzahl'].every((t) => baum.includes(t)) && baum.length < 8, baum.join());
+    await seite.locator('.baum li', { hasText: 'Anzahl' }).locator('input').first().check();
+    await seite.fill('input[type=search]', 'kalkbrut');
+    pruefe('Checklisten: Suche findet auch Auswahlmöglichkeiten', (await seite.innerText('.baum')).includes('Krankheiten durch Erreger'));
+    await seite.locator('.baum li', { hasText: 'Krankheiten durch Erreger' }).locator('input').check();
+    const gewaehlt = () => seite.$$eval('.gewaehltes li:not(.untergruppe) > span:first-child', (e) => e.map((x) => x.textContent.trim()).join('|'));
+    pruefe('Checklisten: Unterpunkt bringt seine Fragen mit', await gewaehlt() === 'Weiselzellen|↳ Schwarmzellen|↳ Schwarmzellen: Anzahl|Krankheiten durch Erreger', await gewaehlt());
+    await seite.click('button[aria-label="Störungen nach oben"]');
+    pruefe('Checklisten: Hauptgruppe verschoben', (await gewaehlt()).startsWith('Krankheiten'), await gewaehlt());
+    await seite.click('.checklisten button.haupt');
+    await seite.waitForSelector('.checklisten .ok:has-text("Gespeichert")', { timeout: 10000 });
+    pruefe('Checklisten: Liste gespeichert', (await api('stockkarte/checklisten')).find((l) => l.name === 'Schwarmkontrolle').merkmale.map((m) => m.code).join() === 'beep_515,beep_412,beep_417,beep_807');
+    await oeffnen('#/stockkarte?volk=' + (await api('staende'))[0].voelker[0].id);
+    await seite.selectOption('select[aria-label="Checkliste"]', { label: 'Schwarmkontrolle' });
+    pruefe('Durchsicht: Unterpunkte erst nach „ja“', await seite.locator('input[aria-label="Schwarmzellen: Anzahl"]').count() === 0);
+    await seite.locator('[aria-label="Weiselzellen"] .ja').click();
+    await seite.locator('[aria-label="Schwarmzellen"] .ja').click();
+    await seite.fill('input[aria-label="Schwarmzellen: Anzahl"]', '4');
+    await seite.selectOption('select[aria-label="Krankheiten durch Erreger"]', 'Pilze: Kalkbrut');
+    await seite.click('button.haupt');
+    await seite.waitForSelector('.ok:has-text("Gespeichert (1 Eintrag)")', { timeout: 10000 });
+    await oeffnen('#/volk/' + (await api('staende'))[0].voelker[0].id);
+    await seite.waitForSelector('.chronik li', { timeout: 10000 });
+    const skb = await seite.innerText('.chronik');
+    pruefe('Durchsicht: Werte der eigenen Liste im Cockpit', skb.includes('Schwarmzellen: Anzahl 4') && skb.includes('Pilze: Kalkbrut'), skb.slice(0, 300));
+
+    // Kontrolle ohne Einrichtung: Vorlage steht bereit und wird beim ersten Speichern angelegt
+    schritt = 'Kontrolle';
+    await seite.setViewportSize({ width: 390, height: 844 });
+    await oeffnen('#/kontrolle');
+    pruefe('Kontrolle: Vorlage ohne Einrichtung, Speichern gesperrt', await seite.inputValue('select[aria-label="Checkliste"]') === 'Völkerkontrolle' && await seite.isDisabled('.speicherleiste button'));
+    const breitK = await seite.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    pruefe('Kontrolle: kein waagrechtes Scrollen bei 390 px', breitK <= 0, `${breitK} px zu breit`);
+    await seite.setViewportSize({ width: 1200, height: 900 });
 
     // PLT26-15: Sitzung läuft während der Eingabe ab → Anmeldung über der Seite, Eingabe bleibt, Speichern wird wiederholt
     schritt = 'Sitzungsablauf';
@@ -214,7 +260,7 @@ try {
            && await seite.locator('.volkkachel .status .chip').count() === 9, String(await seite.locator('.volkkachel .status .chip').count()));
     const v2 = dash.find((x) => x.name === 'Hauptstand (synthetisch)').voelker.find((v) => v.name === 'Volk 2 (syn)');
     const v2kachel = await seite.innerText('.volkkachel:has-text("Volk 2 (syn)") .status');
-    pruefe('Dashboard: Varroa-Status zeigt die Zählung der API', !!v2.varroa && v2kachel.includes(fmt(v2.varroa.milben_pro_tag, 1) + ' Milben/Tag'), v2kachel);
+    pruefe('Dashboard: Milbenfall zeigt die Zählung der API', !!v2.varroa && v2kachel.includes(fmt(v2.varroa.milben_pro_tag, 1) + ' Milben/Tag'), v2kachel);
     pruefe('Dashboard: Technik-Hinweis nur einmal', await seite.locator('.technik-hinweis').count() === 1);
     const kachelText = await seite.innerText('.kacheln');
     pruefe('Dashboard: keine Gerätenamen', !/logger-0|wetterstation/i.test(kachelText), kachelText.slice(0, 200));
@@ -234,6 +280,33 @@ try {
     const farben = await seite.$$eval('.volkkachel:has-text("Volk 1 (syn)") svg.beute rect', (r) => r.map((x) => [x.getAttribute('class'), getComputedStyle(x).fill]));
     pruefe('Dashboard: Zargen in Reihenfolge und Farbe der Datenbank', JSON.stringify(farben) === JSON.stringify([['honig', 'rgb(39, 130, 14)'], ['honig', 'rgb(234, 212, 158)'],
       ['gitter', 'rgb(158, 158, 158)'], ['brut', 'rgb(39, 130, 14)']]), JSON.stringify(farben));
+
+    // Völkerkontrolle: ein Blatt für alle Völker, je Volk eigene Werte; Milbenfall als Listenpunkt; schon gezählt gesperrt
+    schritt = 'Kontrolle';
+    await seite.setViewportSize({ width: 1360, height: 900 });
+    await oeffnen('#/kontrolle?zeit=2026-10-31T11:00:00Z');
+    const zeileK = (v) => seite.locator('.kontrollblatt tbody tr', { hasText: v });
+    pruefe('Kontrolle: alle Völker beider Stände', await seite.locator('.kontrollblatt tbody tr').count() === 3);
+    pruefe('Kontrolle: Blatt passt auf 1360 px', await seite.$$eval('.blattrahmen', (b) => b.every((x) => x.scrollWidth <= x.clientWidth)));
+    await zeileK('Volk 1 (syn)').locator('input[aria-label$="Milbenfall (Windel)"]').fill('2');
+    await zeileK('Volk 1 (syn)').locator('input[aria-label$="Milbenfall (Windel)"]').press('Enter');
+    pruefe('Kontrolle: Enter springt zur nächsten Milbenzahl', (await seite.evaluate(() => document.activeElement.getAttribute('aria-label'))) === 'Volk 2 (syn): Milbenfall (Windel)');
+    await zeileK('Volk 2 (syn)').locator('input[aria-label$="Milbenfall (Windel)"]').fill('0');
+    await zeileK('Volk 2 (syn)').locator('.kv-achtung .ja').click();
+    await zeileK('Volk 2 (syn)').locator('.kv-notiz input').fill('unruhig am Flugloch');
+    await seite.click('button:has-text("Übrige: Eindruck gut")');
+    pruefe('Kontrolle: „Übrige gut“ lässt das auffällige Volk aus', await seite.locator('.kv-eindruck .s3.aktiv').count() === 2 && await zeileK('Volk 2 (syn)').locator('.s3.aktiv').count() === 0);
+    await seite.click('.speicherleiste button');
+    await seite.waitForSelector('.speicherleiste .ok:has-text("Gespeichert: 2 Zählungen, 3 Kontrollen.")', { timeout: 10000 });
+    await seite.waitForSelector('a.gezaehlt', { timeout: 10000 });
+    pruefe('Kontrolle: gezählte Völker gesperrt mit Verweis, übriges weiter offen', await zeileK('Volk 1 (syn)').locator('a.gezaehlt:has-text("2 erfasst")').count() === 1
+           && await seite.locator('input[aria-label$="Milbenfall (Windel)"]').count() === 1);
+    await oeffnen('#/?zeit=2026-10-31T12:00:00Z');
+    const bedarf = await seite.innerText('.handlungsbedarf');
+    pruefe('Bienenstand: „braucht Aufmerksamkeit“ mit Notiz im Handlungsbedarf', bedarf.includes('Volk 2 (syn)') && bedarf.includes('braucht Aufmerksamkeit – unruhig am Flugloch'), bedarf);
+    pruefe('Bienenstand: Status Kontrolle heute', (await seite.innerText('.volkkachel:has-text("Volk 1 (syn)") .status')).includes('Kontrolle heute'));
+    await seite.setViewportSize({ width: 1200, height: 900 });
+    await oeffnen('#/?zeit=2026-10-16T08:00:00Z');
 
     // Beute gestalten (Vorbild BEEP): Zarge dazu, färben, ziehen, speichern, verwerfen; Verlauf und Maßnahme
     schritt = 'Beute gestalten';

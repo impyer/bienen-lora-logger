@@ -5,14 +5,15 @@ passender Herkunft; Commit vor der Antwort (scope="function")."""
 from datetime import date, datetime, timezone
 from typing import Dict, List, Literal, Optional, Union
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
+from . import kontrolle as ko
 from . import stockkarte as sk
 
 GENAUIGKEIT = Literal["exakt", "geschaetzt", "nur_datum"]
 MASSNAHMEN = Literal["behandlung", "fuetterung", "ernte", "zarge_auf", "zarge_ab", "umsetzen", "tarieren", "sonstiges"]
-Wert = Union[bool, int, float, str, None]
+Wert = Union[bool, int, float, str, List[str], None]
 
 
 def _utc(v):
@@ -28,8 +29,20 @@ class MitZeit(BaseModel):
         return _utc(v)
 
 
-class DurchsichtNeu(MitZeit):
+class Urteil(BaseModel):
+    eindruck: Optional[int] = Field(default=None, ge=1, le=3)       # 1 schlecht, 2 mittel, 3 gut
+    aufmerksamkeit: Optional[bool] = None
+
+
+class Erinnerung(BaseModel):
+    faellig_am: date
+    text: str = Field(min_length=1, max_length=500)
+
+
+class DurchsichtNeu(MitZeit, Urteil):
     volk_ids: List[int] = Field(min_length=1, max_length=50)
+    windel_tage: float = Field(default=1, gt=0, le=60)
+    erinnerung: Optional[Erinnerung] = None
     zeit: datetime
     zeitgenauigkeit: GENAUIGKEIT = "exakt"
     checkliste_version_id: Optional[int] = None
@@ -37,7 +50,7 @@ class DurchsichtNeu(MitZeit):
     werte: Dict[str, Wert] = Field(default_factory=dict)
 
 
-class DurchsichtAendern(MitZeit):
+class DurchsichtAendern(MitZeit, Urteil):
     zeit: datetime
     zeitgenauigkeit: Optional[GENAUIGKEIT] = None
     notiz: Optional[str] = Field(default=None, max_length=4000)
@@ -73,6 +86,25 @@ class VarroaNeu(VarroaDaten):
     volk_ids: List[int] = Field(min_length=1, max_length=50)
 
 
+class ListeDaten(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    ohne_oeffnen: bool = False
+    merkmale: List[str] = Field(min_length=1, max_length=200)
+
+
+class KontrollEintrag(Urteil):
+    volk_id: int
+    werte: Dict[str, Wert] = Field(default_factory=dict)
+    notiz: Optional[str] = Field(default=None, max_length=4000)
+
+
+class KontrolleNeu(MitZeit):
+    zeit: datetime
+    checkliste_version_id: Optional[int] = None
+    windel_tage: float = Field(default=1, gt=0, le=60)
+    eintraege: List[KontrollEintrag] = Field(min_length=1, max_length=100)
+
+
 class AufgabeNeu(BaseModel):
     faellig_am: date
     text: str = Field(min_length=1, max_length=500)
@@ -98,22 +130,54 @@ def router(lesen, schreiben):
     def checklisten(cur=Depends(lesen)):
         return sk.checklisten(cur)
 
+    @r.get("/merkmale")
+    def merkmale(cur=Depends(lesen)):
+        return sk.merkmalskatalog()
+
+    @r.post("/checklisten")
+    def liste_neu(d: ListeDaten, cur=S):
+        return sk.checkliste_anlegen(cur, d.name, d.merkmale, datetime.now(timezone.utc), d.ohne_oeffnen)
+
+    @r.put("/checklisten/{liste_id}")
+    def liste_aendern(liste_id: int, d: ListeDaten, cur=S):
+        return sk.checkliste_aendern(cur, liste_id, d.name, d.merkmale, datetime.now(timezone.utc), d.ohne_oeffnen)
+
+    @r.delete("/checklisten/{liste_id}")
+    def liste_loeschen(liste_id: int, cur=S):
+        return {"ergebnis": sk.checkliste_loeschen(cur, liste_id)}
+
     @r.post("/checkliste/standard")
     def checkliste_standard(d: Gueltig, cur=S):
         return {"version_id": sk.checkliste_uebernehmen(cur, d.zeit)}
 
     @r.post("/durchsichten")
     def durchsicht_neu(d: DurchsichtNeu, cur=S):
-        return {"ids": sk.durchsicht_anlegen(cur, d.volk_ids, d.zeit, d.zeitgenauigkeit, d.checkliste_version_id, d.notiz, d.werte)}
+        ids, zaehlungen = ko.eintrag_anlegen(cur, d.volk_ids, d.zeit, d.zeitgenauigkeit, d.checkliste_version_id, d.notiz, d.werte,
+                                             d.eindruck, d.aufmerksamkeit, d.windel_tage)
+        if d.erinnerung:
+            for v, i in zip(d.volk_ids, ids or [None] * len(d.volk_ids)):
+                sk.aufgabe_anlegen(cur, d.erinnerung.faellig_am, d.erinnerung.text, [v], durchsicht_id=i)
+        return {"ids": ids, "zaehlungen": zaehlungen}
 
     @r.put("/durchsichten/{durchsicht_id}")
     def durchsicht_aendern(durchsicht_id: int, d: DurchsichtAendern, cur=S):
-        return {"zeitgenauigkeit": sk.durchsicht_aendern(cur, durchsicht_id, d.zeit, d.zeitgenauigkeit, d.notiz, d.werte)}
+        return {"zeitgenauigkeit": sk.durchsicht_aendern(cur, durchsicht_id, d.zeit, d.zeitgenauigkeit, d.notiz, d.werte, d.eindruck,
+                                                         d.aufmerksamkeit)}
 
     @r.delete("/durchsichten/{durchsicht_id}")
     def durchsicht_loeschen(durchsicht_id: int, cur=S):
         sk.durchsicht_loeschen(cur, durchsicht_id)
         return {"geloescht": durchsicht_id}
+
+    @r.get("/kontrolle")
+    def kontrolle(zeit: Optional[datetime] = None, cur=Depends(lesen)):
+        if zeit is not None and zeit.tzinfo is None:
+            raise HTTPException(422, "Zeitzone fehlt")
+        return ko.blatt(cur, zeit or datetime.now(timezone.utc))
+
+    @r.post("/kontrolle")
+    def kontrolle_neu(d: KontrolleNeu, cur=S):
+        return ko.speichern(cur, d.zeit, d.windel_tage, [e.model_dump() for e in d.eintraege], d.checkliste_version_id)
 
     @r.post("/massnahmen")
     def massnahme_neu(d: MassnahmeNeu, cur=S):
