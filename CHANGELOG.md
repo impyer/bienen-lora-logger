@@ -11,6 +11,7 @@
 - **Fehlercodes** des Temperatursensors (−127/85 °C) werden hier ausgelassen, gezählt und auf Wunsch gezeigt. Beim Import gelten sie weiter als `ok` (PLT26-11 offen).
 - **Behoben:** Gestapelte Diagramme (auch im Volk-Cockpit) lagen um einige Pixel versetzt, wenn ein Feld Balken enthielt; am Handy war die Karte „Messwerte“ schmaler als die übrigen.
 - **Beispieldaten:** `server/plattform/demo_starten.sh` startet die Oberfläche mit synthetischen Daten, nur gegen eine Datenbank mit „test“ im Namen; synthetische Bodensonde 5/20/50 cm ab 14.10.
+- CI: Jobs mit Browsertest auf Ubuntu 24.04 festgelegt (`ubuntu-latest` ist jetzt 26.04, das unterstützt Playwright 1.56.1 nicht).
 - Tests lokal (T1/T2): Plattform 41/41, Diagrammlogik 34/34, Browsertest 9/9, 19/19, 70/70. Änderungsklasse D2. Kein Betrieb auf der ThinkStation.
 
 ## 2026-10-31 – Oberfläche nach Zielbild (Design v0.3, Konzept §6)
