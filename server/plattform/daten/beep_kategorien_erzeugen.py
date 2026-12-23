@@ -9,6 +9,7 @@
 Die Nummern (beep_id) sind die Kategorienummern von BEEP; dieselben stehen im Kontoexport und in der BEEP-API. Umgesetzt wird:
   * Auswahlpunkte (list_item) werden zu Optionen ihrer Frage, bei mehreren Ebenen mit Obergruppe („Viral: Sackbrutvirus“)
   * DE ergänzt fehlende und berichtigt missverständliche deutsche Begriffe; alle übrigen stammen aus BEEP
+  * beep_nachtrag_2026.py bringt den Stand der Tabelle (2018) auf den heutigen des Checklisten-Editors
   * ausgelassen: Fotos (noch keine Ablage), BEEP-Interna (App, can_be_removed) und die Punkte, die in jedem Eintrag
     ohnehin stehen (Gesamteindruck, braucht Aufmerksamkeit, Notiz, Erinnerung)
 """
@@ -17,7 +18,9 @@ import re
 import sys
 from pathlib import Path
 
-AUSLASSEN = {818, 913, 208, 755}      # mit allem darunter
+from beep_nachtrag_2026 import ENTFALLEN, NEU, VERSCHOBEN
+
+AUSLASSEN = {818, 913, 208, 755} | ENTFALLEN      # mit allem darunter
 # Schon vorhandene Codes der Plattform behalten: gespeicherte Werte und der BEEP-Import hängen daran
 CODES = {264: "brutwaben", 270: "stifte", 276: "offene_brut", 273: "verdeckelte_brut", 399: "koenigin_gesehen", 225: "wabensitz",
          775: "wabengassen", 494: "futterwaben", 911: "milben_windel"}
@@ -100,6 +103,15 @@ TEXTE = {
     865: "Von Bienen bedeckte Wabenfläche schätzen, möglichst zu zweit und unabhängig voneinander.",
     463: "Unerwartet viele tote Bienen im Stock oder vor dem Flugloch.",
 }
+# Healthy Colony Checklist (Dick Rogers, Bayer Bee Care), zur freien Verwendung und Anpassung veröffentlicht; eigene Kurzfassung.
+# Der jeweilige Punkt heißt in BEEP gleich, dass er daher stammt, ist aus dem Wortlaut geschlossen.
+HCC = "https://beeculture.com/?p=28522"
+TEXTE_HCC = {
+    1349: "Genug Bienen verschiedenen Alters, um die Brut zu pflegen und alle Arbeiten im Stock zu erledigen.",
+    1351: "Tracht und Vorräte reichen aus und sind vielseitig genug.",
+    1352: "Nichts erkennbar, was Überleben oder Entwicklung beeinträchtigt, z. B. Krankheit, Schädlinge, Umgebung oder Räuberei.",
+    1350: "Nicht zu viel und nicht zu wenig Raum, sauber und zu verteidigen, mit Platz für Brut und Futter.",
+}
 
 
 def tabelle(sql, name):
@@ -131,10 +143,19 @@ def main(pfad):
     sprache = {s["id"]: s["twochar"] for s in tabelle(sql, "languages")}
     beep_de = {t["name"]: t["translation"] for t in tabelle(sql, "translations") if t["type"] == "category" and sprache[t["language_id"]] == "de"}
     kat = {k["id"]: k for k in tabelle(sql, "categories")}
+    stand_2018 = len(kat)
+    for i, eltern in VERSCHOBEN.items():
+        kat[i]["parent_id"] = eltern
+    hinten = max(k["_lft"] for k in kat.values())
+    for r, (i, eltern, name, _) in enumerate(NEU, start=1):          # neue Punkte hinter ihre älteren Geschwister
+        kat[i] = {"id": i, "parent_id": eltern, "name": name, "_lft": hinten + r, "physical_quantity_id": None}
+    DE.update({i: name for i, _, name, _ in NEU})
+    neu = {i for i, *_ in NEU}
     kinder = {}
     for k in sorted(kat.values(), key=lambda k: k["_lft"]):
         kinder.setdefault(k["parent_id"], []).append(k["id"])
-    typ = {i: eingabe.get(k["category_input_id"], "Label") for i, k in kat.items()}
+    typ = {i: eingabe.get(k.get("category_input_id"), "Label") for i, k in kat.items()} | {i: t for i, _, _, t in NEU}
+    typ.update({i: "Dropdown list" for i in VERSCHOBEN})
 
     def wort(i):
         return DE.get(i) or ("Fläche" if i in FLAECHE else beep_de.get(kat[i]["name"]) or kat[i]["name"].replace("_", " ").capitalize())
@@ -177,13 +198,13 @@ def main(pfad):
         gruppe = wort(kat[i]["parent_id"]) if kat[i]["parent_id"] else None
         # Außerhalb des Baums muss der Name allein verständlich sein („Schwarmzellen: Anzahl“)
         ober = frage or (gruppe if gruppe != name else None)
-        lang = LANG.get(i) or (f"{ober}: {name}" if a != "gruppe" and ober and name in ALLGEMEIN else name)
+        lang = LANG.get(i) or (name if i in neu else None) or (f"{ober}: {name}" if a != "gruppe" and ober and name in ALLGEMEIN else name)
         if i in CODES:
             lang = LANG.get(i, name)
         aus.append({"code": code, "beep_id": i, "name": lang, "kurz": name, "eingabetyp": a,
                     "einheit": None if a in ("gruppe", "janein") else "%" if typ[i] == "Number percentage" else EINHEITEN.get(u := einheit.get(kat[i]["physical_quantity_id"]), u),
-                    "optionen": opt, "auffaellig": typ[i] == "Boolean (yes = red)", "beschreibung": TEXTE.get(i),
-                    "quelle": HEALTHY_B if i in TEXTE else None, "eltern": eltern})
+                    "optionen": opt, "auffaellig": typ[i] == "Boolean (yes = red)", "beschreibung": TEXTE.get(i) or TEXTE_HCC.get(i),
+                    "quelle": HEALTHY_B if i in TEXTE else HCC if i in TEXTE_HCC else None, "eltern": eltern})
         if a not in ("liste", "mehrfach"):
             for j in kinder.get(i, []):
                 if j not in DIREKT:
@@ -199,7 +220,7 @@ def main(pfad):
         aus = [m for m in aus if m not in leer]
     # Reihenfolge der Hauptgruppen: was bei einer Durchsicht gebraucht wird, zuerst
     haupt = {m["code"]: r for r, m in enumerate(sorted((m for m in aus if m["eltern"] is None),
-                                                       key=lambda m: [149, 475, 513, 698, 29, 612, 1, 658].index(m["beep_id"])))}
+                                                       key=lambda m: [149, 475, 513, 698, 612].index(m["beep_id"])))}
     oben = {}
     for m in aus:
         oben[m["code"]] = m["code"] if m["eltern"] is None else oben[m["eltern"]]
@@ -208,12 +229,12 @@ def main(pfad):
     liste = next(c["id"] for c in tabelle(sql, "checklists") if c["type"] == "beep_v2")
     standard = [da[c["category_id"]] for c in sorted((c for c in tabelle(sql, "checklist_category") if c["checklist_id"] == liste),
                                                      key=lambda c: c["order"] or 0) if c["category_id"] in da]
-    d = {"quelle": "https://github.com/beepnl/BEEP storage/app/new_taxonomy_tables.sql (Stand der Tabelle 16.07.2018)", "lizenz": "AGPL-3.0-only",
-         "kategorien_gesamt": len(kat), "standardliste": standard, "merkmale": aus}
+    d = {"quelle": "https://github.com/beepnl/BEEP storage/app/new_taxonomy_tables.sql (Stand 16.07.2018); Nachtrag aus dem Editor auf app.beep.nl, 23.12.2026", "lizenz": "AGPL-3.0-only",
+         "kategorien_2018": stand_2018, "nachgetragen": len(NEU), "standardliste": standard, "merkmale": aus}
     ziel = Path(__file__).with_name("beep_kategorien.json")
     kopf = json.dumps({k: w for k, w in d.items() if k != "merkmale"}, ensure_ascii=False)[:-1]
     ziel.write_text(kopf + ', "merkmale": [\n' + ",\n".join(json.dumps(m, ensure_ascii=False) for m in aus) + "\n]}\n", encoding="utf-8")
-    print(f"{len(kat)} Kategorien → {sum(m['eingabetyp'] != 'gruppe' for m in aus)} Merkmale in {sum(m['eingabetyp'] == 'gruppe' for m in aus)} Gruppen, "
+    print(f"{stand_2018} Kategorien von 2018, {len(NEU)} nachgetragen → {sum(m['eingabetyp'] != 'gruppe' for m in aus)} Merkmale in {sum(m['eingabetyp'] == 'gruppe' for m in aus)} Gruppen, "
           f"{sum(len(m['optionen'] or []) for m in aus)} Auswahlmöglichkeiten; Standardliste {len(standard)}")
 
 

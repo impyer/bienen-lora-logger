@@ -64,7 +64,7 @@ export default defineComponent({
           </div>
         </form>
       </div>
-      <p class="klein herkunft">Merkmale und Gliederung: <a href="https://github.com/beepnl/BEEP" target="_blank" rel="noopener">BEEP</a> (AGPL-3.0, Stand 2018), gestützt unter anderem auf COLOSS BEEBOOK und den Healthy-B-Werkzeugkasten der EFSA. <a href="https://github.com/impyer/bienen-lora-logger" target="_blank" rel="noopener">Quelltext dieser Oberfläche</a></p>
+      <p class="klein herkunft">Merkmale und Gliederung: <a href="https://github.com/beepnl/BEEP" target="_blank" rel="noopener">BEEP</a> (AGPL-3.0, Stand Dezember 2026), gestützt unter anderem auf COLOSS BEEBOOK und den Healthy-B-Werkzeugkasten der EFSA. <a href="https://github.com/impyer/bienen-lora-logger" target="_blank" rel="noopener">Quelltext dieser Oberfläche</a></p>
     </section>`,
   computed: {
     nach() { return new Map(this.katalog.map((m) => [m.code, m])); },

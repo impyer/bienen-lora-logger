@@ -79,7 +79,12 @@ def _():
     k = {x["code"]: x for x in katalog.KATALOG}
     assert len(k) == len(katalog.KATALOG), "Code doppelt"
     beep = {m["beep_id"]: m for m in katalog.BEEP["merkmale"]}
-    assert katalog.BEEP["kategorien_gesamt"] == 551 and len(beep) == 267 and all(m["code"] in k for m in beep.values())
+    # Tabelle von 2018 plus Nachtrag aus dem heutigen Editor (abgelesen am 23.12.2026), ohne Liebefelder Einzelfelder
+    assert (katalog.BEEP["kategorien_2018"], katalog.BEEP["nachgetragen"], len(beep)) == (551, 89, 268)
+    assert all(m["code"] in k for m in beep.values())
+    assert {beep[m["beep_id"]]["code"] for m in beep.values() if m["eltern"] is None} == {f"beep_{i}" for i in (149, 475, 513, 698, 612)}
+    assert not {1, 29, 658, 150, 334, 867, 972} & set(beep), "steht heute nicht mehr im Editor"
+    assert beep[1349]["name"] == "Genügend Bienen" and "Ohne Chemie: Raubmilben" in beep[845]["optionen"] and beep[561]["eltern"] == "beep_514"
     # Nummern, die im BEEP-Konto benutzt werden (Projektdokument beep-stockkarte-setup)
     soll = {264: "Brutwaben", 494: "Futterwaben (Honig)", 955: "Honigwaben", 399: "Königin anwesend", 911: "Milbenfall (Windel)",
             727: "Varroazählung: Puderzuckermethode", 595: "Varroabehandlung", 845: "Varroabehandlung: Mittel", 885: "Volk vereinigt"}
@@ -93,7 +98,7 @@ def _():
     assert len(namen) == len(set(namen)), [n for n in set(namen) if namen.count(n) > 1]
     baum = {x["code"]: x for x in sk.merkmalskatalog()["merkmale"]}
     assert (baum["beep_807"]["hauptgruppe"], baum["beep_807"]["gruppe"], baum["beep_807"]["eltern"]) == ("Bienenvolk", "Königin", "beep_417")
-    assert baum["beep_383"]["eltern"] == "beep_854", "Unterpunkt einer Gruppe innerhalb einer Frage"
+    assert (baum["beep_1428"]["gruppe"], baum["beep_1428"]["eltern"]) == ("Labortest › Laborbericht › Amerikanische Faulbrut (AFB)", None)
     for name, _, _, codes in katalog.VORLAGEN_LISTEN:
         assert len(codes) == len(set(codes)) and all(c in k and k[c]["eingabetyp"] != "gruppe" for c in codes), name
     # Unterpunkt bringt die Fragen darüber mit

@@ -2,9 +2,9 @@
 
 ## 2026-12-23 – Checklisten nach dem Vorbild von BEEP, Völkerkontrolle
 
-- **Merkmalskatalog von BEEP** vollständig als Auswahl (551 Kategorien, Stand 2018): 211 Merkmale in 56 Gruppen mit 246 Auswahlmöglichkeiten, dazu 16 eigene Ergänzungen (z. B. CO₂-Probe, Flugbetrieb). Nummern wie im BEEP-Konto. Fehlende deutsche Begriffe ergänzt. Ausgelassen: Fotos, BEEP-Interna, und was in jedem Eintrag ohnehin steht.
+- **Merkmalskatalog von BEEP** als Auswahl: Tabelle aus dem Quelltext (551 Kategorien, Stand 2018) plus 89 seither ergänzte aus dem heutigen Checklisten-Editor (abgelesen 23.12.2026). 215 Merkmale in 53 Gruppen mit 158 Auswahlmöglichkeiten, dazu 16 eigene Ergänzungen (z. B. CO₂-Probe, Flugbetrieb). Nummern wie im BEEP-Konto, deckungsgleich mit dem Editor bis auf die Liebefelder Methode (395 Einzelfelder) und Fotos. Fehlende deutsche Begriffe ergänzt.
   - Herkunft und Lizenz (AGPL-3.0) in `server/plattform/daten/LIZENZ.md`, erzeugt mit `beep_kategorien_erzeugen.py`.
-- **Checklisten gestalten** (`#/checklisten`): aus dem Baum ankreuzen, suchen, ordnen, benennen, duplizieren, löschen. Vorlagen: Durchsicht, Völkerkontrolle, BEEP-Standard, Frühjahr, Sommer, Herbst, Gesundheit. Eine benutzte Liste bekommt beim Ändern eine neue Fassung (K-10) und wird beim Löschen archiviert.
+- **Checklisten gestalten** (`#/checklisten`): aus dem Baum ankreuzen, suchen, ordnen, benennen, duplizieren, löschen. Vorlagen: Durchsicht, Völkerkontrolle, BEEP-Standard, Frühjahr, Sommer, Herbst, Gesundes Volk (Healthy Colony Checklist), Gesundheit. Eine benutzte Liste bekommt beim Ändern eine neue Fassung (K-10) und wird beim Löschen archiviert.
 - **Durchsicht:** Checkliste wählbar, Hauptgruppen aufklappbar, Unterpunkte erst nach „ja“, Sterne und Smileys, Erklärung je Merkmal; dazu Eindruck, „braucht Aufmerksamkeit“ und Erinnerung wie in BEEP.
 - **Kontrolle** (`#/kontrolle`): alle Völker auf einem Blatt, je Volk eigene Werte, Spalten nach gewählter Checkliste, alles oder nichts gespeichert. Der Milbenfall ist ein Listenpunkt wie jeder andere, mit Verlauf über 28 Tage; keine Behandlungsempfehlung.
 - **Bienenstand:** Status „Kontrolle“ (Urteil des Imkers und Alter) statt „Durchsicht vor … T“; Handlungsbedarf zeigt „braucht Aufmerksamkeit“ mit Notiz. Tägliche Windelzählungen überdecken im Cockpit nicht mehr die übrigen Marken.
