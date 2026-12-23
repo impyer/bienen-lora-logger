@@ -308,7 +308,9 @@ pruefe "R-1: 10 Uplinks (davon 5 unbekannte Geräte) → 10 Rohzeilen" "$(( $(ro
 pruefe "R-1: jede Rohzeile mit Prüfsumme des Eingangs" "$(cat "$W"/log/*.jsonl | grep '"art":"uplink"' | grep -c '"roh_sha256":"[0-9a-f]\{64\}"')" "$(rohzeilen)"
 grep -q "\"roh_sha256\":\"$(sha256sum "$W/r1.json" | cut -d' ' -f1)\"" "$W"/log/*.jsonl && ok "R-1: Prüfsumme = SHA-256 des empfangenen Textes" || nok "R-1: Prüfsumme = SHA-256 des empfangenen Textes"
 grep '"art":"uplink"' "$W"/log/*.jsonl | grep -q '"geraet":"unbekannt-3".*"uplink_message"' && ok "R-1: unbekanntes Gerät vollständig protokolliert" || nok "R-1: unbekanntes Gerät vollständig protokolliert"
-M=$(ls "$W"/log/*.jsonl | tail -n 1); mv "$M" "$W/log_sicher.jsonl"; mkdir "$M"
+# zuletzt beschriebene Datei, nicht die letzte im Alphabet: mit SERVER_UHR schreibt der Server in einen anderen Monat als
+# Hilfsskripte mit echter Uhr (fiel erst nach dem Monatswechsel auf)
+M=$(ls -t "$W"/log/*.jsonl | head -n 1); mv "$M" "$W/log_sicher.jsonl"; mkdir "$M"
 nachricht "$W/r6.json" 606 $((T0R+6*900))
 A=$(senden_datei "$W/r6.json")
 enthaelt "R-2: Rohprotokoll gescheitert → Warnung in der Antwort" "$A" "WARNUNG: Rohprotokoll nicht geschrieben"
