@@ -9,7 +9,7 @@
 - **Datenbank – Migration nötig:** `server/datenbank/migrationen/2026-12-23-beutenaufbau.sql` (neue Tabelle `beute_zarge`, Farbe und Maße an `beute`; löscht nichts, mehrfach ausführbar). Ohne sie meldet die Oberfläche verständlich, dass die Migration fehlt. `API_STAND` 6.
 - **BEEP-Import:** übernimmt die Farbe; Rähmchen zählen je Zarge (BEEP exportiert die Summe, 22 bei zwei Zargen). Die Migration berichtigt schon importierte Werte.
 - Proportionen und Farbpalette nach `beepnl/beep-vue-app` (MIT), Quellenangabe in `web/beute.js`; Symbole und Code sind eigene.
-- Tests lokal (T1/T2): Verwaltung 17/17, Diagrammlogik 38/38, Browsertest 9/9, 19/19, 82/82, BEEP-Import 25/25, Plattform 41/41; Migration auf dem alten Schema mit eingeschränkten Rollen. Änderungsklasse D2. Kein Betrieb auf der ThinkStation.
+- Tests lokal (T1/T2): Verwaltung 17/17, Diagrammlogik 38/38, Browsertest 9/9, 19/19, 83/83, BEEP-Import 25/25, Plattform 41/41; Migration auf dem alten Schema mit eingeschränkten Rollen. Änderungsklasse D2. Kein Betrieb auf der ThinkStation.
 
 ## 2026-12-23 – Analysen: Messwerte frei wählen und überlagern
 

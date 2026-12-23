@@ -252,6 +252,7 @@ details summary { cursor: pointer; color: var(--link); }
 .volkkachel .breit .status { flex-direction: row; flex-wrap: wrap; }
 .volkliste td { vertical-align: middle; }
 .volkliste .beute { max-width: none; }
+.volkliste td.beutentext { white-space: normal; min-width: 150px; }
 
 .standlegende { margin: 12px 0 0; }
 .standlegende .ampel { margin: 0 2px 0 8px; }

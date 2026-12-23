@@ -221,6 +221,9 @@ try {
     await seite.click('.segmente button:has-text("Liste")');
     await seite.waitForSelector('table.volkliste', { timeout: 5000 });
     pruefe('Dashboard: Liste statt Kacheln, eine Zeile je Volk', await seite.locator('table.volkliste tbody tr').count() === 3);
+    await seite.setViewportSize({ width: 1360, height: 900 });
+    pruefe('Dashboard: Liste passt mit allen Spalten auf 1360 px', await seite.$$eval('table.volkliste', (t) => t.every((x) => x.scrollWidth <= x.parentElement.clientWidth)));
+    await seite.setViewportSize({ width: 1200, height: 900 });
     await seite.selectOption('select[aria-label=Sortierung]', 'name');
     const namen = await seite.$$eval('table.volkliste tbody tr td:first-child', (e) => e.map((x) => x.textContent.trim()));
     pruefe('Dashboard: sortiert nach Name', JSON.stringify(namen) === JSON.stringify(['Volk 1 (syn)', 'Volk 2 (syn)', 'Volk 4 (syn)']), JSON.stringify(namen));

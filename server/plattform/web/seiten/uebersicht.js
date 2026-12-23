@@ -108,7 +108,7 @@ export default defineComponent({
             <th v-if="kennzahlen.includes('gewicht')" class="zahl">Gewicht</th><th v-if="kennzahlen.includes('bilanz')" class="zahl">Tagesbilanz</th>
             <th>Stockkarte</th><th>Technik</th><th v-if="kennzahlen.includes('varroa')">Varroa</th><th v-if="kennzahlen.includes('aufgaben')">Aufgaben</th></tr></thead>
           <tbody><tr v-for="v in sortiert(s.voelker)" :key="v.id">
-            <td><a :href="'#/volk/' + v.id + abfrage">{{ v.name }}</a></td><td><a v-if="v.beute" :href="'#/volk/' + v.id + '/beute'" title="Beute gestalten"><Beutenbild :beute="v.beute" :mass="0.45" /></a></td><td>{{ beutenText(v) }}</td>
+            <td><a :href="'#/volk/' + v.id + abfrage">{{ v.name }}</a></td><td><a v-if="v.beute" :href="'#/volk/' + v.id + '/beute'" title="Beute gestalten"><Beutenbild :beute="v.beute" :mass="0.45" /></a></td><td class="beutentext">{{ beutenText(v) }}</td>
             <td><span v-if="v.koenigin" class="punkt" :style="{ background: koeniginFarbe(v.koenigin) }"></span> {{ v.koenigin ? (v.koenigin.farbe || '') + ' ' + (v.koenigin.jahrgang || '') : '–' }}</td>
             <td v-if="kennzahlen.includes('gewicht')" class="zahl">{{ v.messquellen ? zahl(v.gewicht_kg, 1) + ' kg' : '–' }}</td>
             <td v-if="kennzahlen.includes('bilanz')" class="zahl">{{ v.tagesbilanz ? (v.tagesbilanz.bilanz_kg >= 0 ? '+' : '') + zahl(v.tagesbilanz.bilanz_kg, 2) : '–' }}</td>
