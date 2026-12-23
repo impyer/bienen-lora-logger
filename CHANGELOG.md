@@ -1,5 +1,18 @@
 # Änderungen
 
+## 2026-12-23 – Analysen: Messwerte frei wählen und überlagern
+
+- **Neue Seite „Messwerte auswerten“** (Anforderungen §6, Konzept §6 „Kurven frei wählbar“):
+  - Völker mehrerer Stände, auch inzwischen aufgelöste; Messwerte am Volk, Umwelt am Stand und berechnete Größen (Tagesbilanz, Nachtmedian, Milbenfall, Regenmenge).
+  - Überlagert mit höchstens drei Einheiten oder als Spuren mit gemeinsamer Zeitachse; Schnellwahl; Verdichtung und Kennwert wählbar.
+  - Stockkarten-Einträge je Volk in eigener Zeile, Wertetabelle, vollständige Auswahl in der Adresse.
+  - Der bisherige Gewichtsvergleich liegt unter dem zweiten Reiter (`#/analysen?ansicht=gewicht`).
+- **API:** `GET /api/auswertung/auswahl` und `GET /api/auswertung` (`api/messwertwahl.py`), `API_STAND` 5. Server nach dem Update neu starten.
+- **Fehlercodes** des Temperatursensors (−127/85 °C) werden hier ausgelassen, gezählt und auf Wunsch gezeigt. Beim Import gelten sie weiter als `ok` (PLT26-11 offen).
+- **Behoben:** Gestapelte Diagramme (auch im Volk-Cockpit) lagen um einige Pixel versetzt, wenn ein Feld Balken enthielt; am Handy war die Karte „Messwerte“ schmaler als die übrigen.
+- **Beispieldaten:** `server/plattform/demo_starten.sh` startet die Oberfläche mit synthetischen Daten, nur gegen eine Datenbank mit „test“ im Namen; synthetische Bodensonde 5/20/50 cm ab 14.10.
+- Tests lokal (T1/T2): Plattform 41/41, Diagrammlogik 34/34, Browsertest 9/9, 19/19, 70/70. Änderungsklasse D2. Kein Betrieb auf der ThinkStation.
+
 ## 2026-10-31 – Oberfläche nach Zielbild (Design v0.3, Konzept §6)
 
 - **Bienenstand-Dashboard:** Standleiste (Luft, Luftdruck mit 3-h-Tendenz, Wind, Regen heute/24 h aus dem Zähler mit Neustarts, Boden 5/20/50 cm), Handlungsbedarf (fällige Aufgaben, Varroa rot, Messquelle ohne aktuelle Messung), Kacheln oder Liste, Sortierung, wählbare Kennzahlen, Beutensymbol mit Zargen und Königinnenfarbe, drei Status je Volk (Stockkarte, Technik, Varroa; „keine Messquelle“ grau), keine Gerätenamen. `/api/staende` liefert dazu Beute, Königin, Messquellen, Varroa, offene Aufgaben, Standwerte.

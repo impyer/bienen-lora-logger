@@ -59,7 +59,7 @@ try {
     pruefe('unbekanntes Volk zeigt Fehlermeldung statt leerer Seite', (await seite.innerText('main')).includes('Volk unbekannt'));
     // PLT26-17: Server mit altem Code (kein api_stand, neue Endpunkte 404) → verständlicher Hinweis statt „unbekannter Endpunkt“
     await seite.route('**/api/gesundheit', (r) => r.fulfill({ json: { datenbank: 'ok' } }));
-    await seite.route('**/api/vergleich*', (r) => r.fulfill({ status: 404, json: { detail: 'unbekannter Endpunkt' } }));
+    await seite.route('**/api/auswertung/auswahl*', (r) => r.fulfill({ status: 404, json: { detail: 'unbekannter Endpunkt' } }));
     await seite.route('**/api/staende*', (r) => r.fulfill({ json: [{ id: 1, name: 'S', voelker: [{ id: 1, name: 'V' }] }] }));
     await seite.reload();
     await oeffnen('#/analysen');
@@ -353,7 +353,7 @@ try {
 
     // Analysen & Vergleich: alle Völker des Stands, Nachtmedian, Tagesbilanz, Summen, Hinweise
     schritt = 'Analysen';
-    await oeffnen('#/analysen?bis=2026-10-31T23:59:59Z&tage=30');
+    await oeffnen('#/analysen?ansicht=gewicht&bis=2026-10-31T23:59:59Z&tage=30');
     await seite.waitForFunction(() => window.bienenDiagramme?.referenz && window.bienenDiagramme?.summen, null, { timeout: 10000 });
     const an = await seite.evaluate(() => ({ referenz: window.bienenDiagramme.referenz.getOption().series.map((s) => s.name),
                                              bilanz: window.bienenDiagramme.bilanzvergleich.getOption().series.length,
@@ -376,6 +376,40 @@ try {
     await seite.click('button:has-text("Volk 2 (syn)")');
     await seite.waitForFunction(() => window.bienenDiagramme?.referenz?.getOption().series.length === 1, null, { timeout: 10000 });
     pruefe('Analysen: Volk abwählen', true);
+
+    // Messwerte frei wählen: Schnellwahl, Häkchen, Überlagern, Spuren, zweiter Stand; Auswahl steht in der Adresse
+    schritt = 'Auswerten';
+    await oeffnen('#/analysen');
+    await seite.waitForSelector('.leerer-zeitraum button', { timeout: 10000 });
+    await seite.click('.leerer-zeitraum button');
+    const diagramm = () => seite.evaluate(() => { const o = window.bienenDiagramme?.auswertung?.getOption(); return o && {
+      namen: o.series.filter((s) => !/^(marken|karte)/.test(s.id)).map((s) => s.name), achsen: o.yAxis.filter((y) => y.show !== false).map((y) => y.name), felder: o.grid.length }; });
+    const warte = async (f, name) => { for (let i = 0; i < 50; i++) { const d = await diagramm(); if (d && f(d)) { pruefe(name, true); return d; } await seite.waitForTimeout(200); }
+      pruefe(name, false, JSON.stringify(await diagramm())); return null; };
+    await warte((d) => JSON.stringify(d.namen) === '["Volk 1 (syn) · Gewicht","Volk 2 (syn) · Gewicht"]', 'Auswerten: Sprung zum letzten Messwert, Vorgabe Gewicht des ersten Stands');
+    await seite.click('.schnellwahl button:has-text("Gewicht und Regen")');
+    await warte((d) => d.namen.includes('Regenmenge') && JSON.stringify(d.achsen) === '["kg","mm"]', 'Auswerten: Gewicht und Regen überlagert mit zwei Achsen');
+    await seite.click('.messwahl label:has-text("Temperatur Brutnest") input');
+    await warte((d) => d.namen.includes('Volk 2 (syn) · Temperatur Brutnest') && d.felder >= 3, 'Auswerten: dritte Einheit als Spuren');
+    // Spuren und Kartenzeilen müssen dieselbe Zeit an derselben Stelle zeigen (ECharts weitet Felder mit Balken sonst)
+    const px = await seite.evaluate(() => { const c = window.bienenDiagramme.auswertung, t = Date.parse('2026-10-22T09:00:00Z');
+      return c.getOption().xAxis.map((_, i) => Math.round(c.convertToPixel({ xAxisIndex: i }, t) * 10) / 10); });
+    pruefe('Auswerten: Zeitachsen aller Spuren deckungsgleich', new Set(px).size === 1, JSON.stringify(px));
+    await seite.click('.segmente button:has-text("Überlagert")');
+    await warte((d) => JSON.stringify(d.achsen) === '["kg","mm","°C"]', 'Auswerten: drei Einheiten auf Wunsch überlagert');
+    await seite.click('.volkknopf:has-text("Volk 4 (syn)")');
+    await warte((d) => d.namen.includes('Volk 4 (syn) · Gewicht'), 'Auswerten: Volk eines zweiten Stands dazu');
+    pruefe('Auswerten: Fehlercodes genannt', (await seite.innerText('main')).includes('2 Temperaturwerte mit Sensor-Fehlercode'));
+    const adresse = await seite.evaluate(() => location.hash);
+    await seite.reload();
+    await warte((d) => d.namen.length === 7 && d.achsen.length === 3, 'Auswerten: Auswahl aus der Adresse wiederhergestellt');
+    pruefe('Auswerten: Adresse enthält Völker und Messwerte', /voelker=1%2C2%2C4/.test(adresse) && /werte=.*brutnest/.test(adresse), adresse);
+    const soll = await api('auswertung?volk_ids=4&reihen=volk.gewicht.waage&von=2026-10-02T00:00:00Z&bis=2026-11-01T00:00:00Z');
+    const zeile = (await seite.$$eval('.wertetabelle tbody tr', (z) => z.map((x) => x.innerText.split('\t')))).find((z) => z[0].startsWith('Volk 4 (syn) · Gewicht'));
+    pruefe('Auswerten: Tabelle wie die API', zahlDe(zeile[1]) === Number(soll.reihen[0].min.toFixed(2)) && zahlDe(zeile[3]) === Number(soll.reihen[0].max.toFixed(2)), JSON.stringify(zeile));
+    await seite.click('.reiter a:has-text("Gewichtsvergleich")');
+    await seite.waitForFunction(() => window.bienenDiagramme?.referenz?.getOption().series.length === 3, null, { timeout: 10000 });
+    pruefe('Auswerten: Völker bleiben beim Wechsel zum Gewichtsvergleich', true);
 
     // Ohne Angabe in der Adresse: 14 Tage bis jetzt (Vorgabe des Cockpits); Analysen: 30 Tage
     await oeffnen(`#/volk/${volk}`);

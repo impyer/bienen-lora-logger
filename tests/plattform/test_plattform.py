@@ -515,6 +515,95 @@ def _():
     assert c_().get("/api/vergleich", params={"volk_ids": ""}).status_code == 400
 
 
+def auswerten_(**p):
+    return c_().get("/api/auswertung", params={"von": "2026-10-01T00:00:00Z", "bis": "2026-11-01T00:00:00Z", **p})
+
+
+@test("Freie Auswahl: nur Größen mit Werten, aufgelöstes Volk im Zeitraum, Bodentiefen, letzter Messwert", db=True)
+def _():
+    a = c_().get("/api/auswertung/auswahl", params={"von": "2026-10-01T00:00:00Z", "bis": "2026-11-01T00:00:00Z"}).json()
+    assert [v["name"] for v in a["voelker"]] == [f"Volk {i} (syn)" for i in (1, 2, 3, 4)], a["voelker"]
+    g = {x["schluessel"]: x["ids"] for x in a["groessen"]}
+    v1, v2, v3, v4, s1 = (k_(n) for n in ("volk1", "volk2", "volk3", "volk4", "stand1"))
+    assert sorted(g["volk.gewicht.waage"]) == [v1, v2, v3, v4] and g["rechnung.milbenfall"] == [v2]
+    assert g["stand.temperatur.boden@5"] == g["stand.temperatur.boden@50"] == g["rechnung.regen"] == [s1]
+    assert not any("licht" in s for s in g), "Helligkeit hat im Testbestand keinen Kanal"
+    assert a["letzter_messwert"].startswith("2026-10-31T23:30")
+    # nach der Vereinigung: Volk 3 ist weg, seine Waage zählt nicht mehr; vor dem Einbau: keine Bodensonde
+    spaet = c_().get("/api/auswertung/auswahl", params={"von": "2026-10-20T00:00:00Z", "bis": "2026-10-22T00:00:00Z"}).json()
+    assert v3 not in [v["id"] for v in spaet["voelker"]]
+    assert v3 not in {x["schluessel"]: x["ids"] for x in spaet["groessen"]}["volk.gewicht.waage"]
+    frueh = c_().get("/api/auswertung/auswahl", params={"von": "2026-10-02T00:00:00Z", "bis": "2026-10-04T00:00:00Z"}).json()
+    assert not any("boden" in x["schluessel"] for x in frueh["groessen"])
+
+
+@test("Freie Auswertung: mehrere Völker und Stände, gleiche Werte wie die Messreihe des Volks, Statistik aus Einzelwerten", db=True)
+def _():
+    v1, v4 = k_("volk1"), k_("volk4")
+    r = auswerten_(volk_ids=f"{v1},{v4}", reihen="volk.gewicht.waage,stand.temperatur.luft_stand", verdichtung="stunde").json()
+    assert [(x["schluessel"], x["bezug_id"]) for x in r["reihen"]] == [
+        ("volk.gewicht.waage", v1), ("volk.gewicht.waage", v4), ("stand.temperatur.luft_stand", k_("stand1"))], r["reihen"]
+    einzeln = reihe(c_().get(f"/api/voelker/{v1}/messreihen", params={"von": "2026-10-01T00:00:00Z", "bis": "2026-11-01T00:00:00Z",
+                                                                    "groessen": "gewicht"}).json(), "gewicht")
+    g = r["reihen"][0]
+    assert g["werte"] == einzeln["werte"] == 1488 and len(g["punkte"]) == 744
+    assert max(p[1] for p in g["punkte"]) <= g["max"] and min(p[1] for p in g["punkte"]) >= g["min"]
+    # derselbe Zeitraum als Tageswerte: Mittel aus Einzelwerten bleibt gleich, Tag beginnt um Mitternacht Ortszeit
+    tag = auswerten_(volk_ids=v1, reihen="volk.gewicht.waage", verdichtung="tag").json()["reihen"][0]
+    assert abs(tag["mittel"] - g["mittel"]) < 1e-6
+    zeiten = [p[0] for p in tag["punkte"]]
+    assert t(zeiten[1]) == t("2026-10-01T22:00Z") and t(zeiten[-1]) == t("2026-10-31T23:00Z"), (zeiten[1], zeiten[-1])
+    groesster = auswerten_(volk_ids=v1, reihen="volk.gewicht.waage", verdichtung="tag", wert="max").json()["reihen"][0]
+    assert abs(max(p[1] for p in groesster["punkte"]) - g["max"]) < 1e-9 and groesster["verdichtung"] == "max"
+
+
+@test("Freie Auswertung: Fehlercodes ausgelassen und gezählt, auf Wunsch enthalten; ungültige Werte nie", db=True)
+def _():
+    p = {"volk_ids": f"{k_('volk1')},{k_('volk2')}", "reihen": "volk.temperatur.brutnest"}
+    v1, v2 = auswerten_(**p).json()["reihen"]
+    assert v2["fehlcodes"] == 2 and v2["min"] > 30 and v2["max"] < 40, v2["min"]
+    assert v1["max"] < 40 and v1["fehlcodes"] == 0                             # 99,9 °C ist als ungültig markiert
+    mit = auswerten_(**p, fehlcodes=True).json()["reihen"][1]
+    assert mit["min"] == -127 and mit["max"] == 85 and mit["werte"] == v2["werte"] + 2
+
+
+@test("Freie Auswertung: Regen aus dem Zähler (Neustart), Windrichtung bleibt Kreismittel, Eingriffstage getrennt, Milbenfall je Tag", db=True)
+def _():
+    v1, v2 = k_("volk1"), k_("volk2")
+    stunde, tag = (auswerten_(volk_ids=v1, reihen="rechnung.regen", verdichtung=v).json()["reihen"][0] for v in ("stunde", "tag"))
+    soll = sum(syn.Modell().wetter(z)["rain_mmh"] * 0.5 for z in syn.zeitpunkte() if z > syn.START)
+    assert abs(stunde["summe"] - soll) < 0.05 and stunde["summe"] == tag["summe"], (stunde["summe"], tag["summe"], soll)
+    assert stunde["min"] == 0 and max(p[1] for p in tag["punkte"]) == 7.2
+    w = auswerten_(volk_ids=v1, reihen="stand.windrichtung.luft_stand", wert="mittel", verdichtung="tag").json()["reihen"][0]
+    assert w["verdichtung"] == "vektor" and w["mittel"] is None
+    assert all(p[1] < 15 or p[1] > 345 for p in w["punkte"]), w["punkte"]
+    b = auswerten_(volk_ids=v1, reihen="rechnung.tagesbilanz").json()["reihen"][0]
+    assert len(b["eingriffstage"]) == 2 and min(p[1] for p in b["punkte"]) > -1, b      # Tarieren (−30 kg) nicht in der Kurve
+    m = auswerten_(volk_ids=f"{v1},{v2}", reihen="rechnung.milbenfall").json()["reihen"]
+    assert [(x["bezug_id"], [p[1] for p in x["punkte"]]) for x in m] == [(v2, [15.0, 15.0, 15.0])], m
+    assert t(m[0]["punkte"][0][0]) == t("2026-10-11T22:00Z")
+
+
+@test("Freie Auswertung: Eingaben geprüft (400), unbekanntes Volk leer, ohne Anmeldung 401", db=True)
+def _():
+    v1 = k_("volk1")
+    for p in ({"reihen": "volk.gibtsnicht.waage"}, {"reihen": "rechnung.unsinn"}, {"reihen": "volk;DROP"}, {"verdichtung": "sekunde"},
+              {"wert": "summe"}, {"volk_ids": "a"}, {"volk_ids": ""}, {"volk_ids": "99999999999"},
+              {"reihen": ",".join(f"volk.gewicht.z{i}" for i in range(21))},
+              {"verdichtung": "viertelstunde", "von": "2025-10-01T00:00:00Z"}):
+        r = auswerten_(**{"volk_ids": v1, "reihen": "volk.gewicht.waage", **p})
+        assert r.status_code == 400 and r.json()["detail"], (p, r.status_code)
+    assert auswerten_(volk_ids="9999", reihen="volk.gewicht.waage").json()["reihen"] == []
+    assert auswerten_(volk_ids=v1, reihen="volk.gewicht.deckel").json()["reihen"] == []
+    c = c_()
+    alt = dict(c.cookies)
+    c.cookies.clear()
+    try:
+        assert auswerten_(volk_ids=v1).status_code == 401 and c.get("/api/auswertung/auswahl").status_code == 401
+    finally:
+        c.cookies.update(alt)
+
+
 @test("Verdichtung in SQL: jedes Aggregat rechnet, was es heißt (mittel, median, summe, max, min, letzter, vektor, keine)", db=True)
 def _():
     import psycopg

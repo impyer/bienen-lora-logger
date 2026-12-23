@@ -30,10 +30,14 @@ export function esc(s) {
 // farbenAnpassen() genau diese Werte durch die CSS-Farben der Seite; Datenfarben bleiben, außer dem dunklen Blau.
 const HELL = { '#1a1f1c': 'text', '#3d4540': 'text', '#5b635e': 'leise', '#eef1ec': 'gitter', '#cdd3cb': 'linie', '#1f4e79': 'blau' };
 
+// Farbreihe der freien Auswertung (auswertung.js): eigene, geprüfte Stufen für das dunkle Schema
+export const DUNKLE_REIHEN = { '#257de0': '#338ced', '#f47230': '#e76624', '#00b894': '#00a888', '#f2a600': '#d28e05',
+                               '#ee7fac': '#e24d8b', '#008a17': '#0aac23', '#6a4ce2': '#9887ef', '#ec4647': '#eb6263' };
+
 export function farbenAnpassen(option, palette) {
   if (!palette || !palette.dunkel) return option;
   const tausch = (w) => {
-    if (typeof w === 'string') { const k = HELL[w.toLowerCase()]; return k && palette[k] ? palette[k] : w; }
+    if (typeof w === 'string') { if (DUNKLE_REIHEN[w]) return DUNKLE_REIHEN[w]; const k = HELL[w.toLowerCase()]; return k && palette[k] ? palette[k] : w; }
     if (Array.isArray(w)) return w.map(tausch);
     if (w && typeof w === 'object' && !(w instanceof Date)) return Object.fromEntries(Object.entries(w).map(([k, v]) => [k, tausch(v)]));
     return w;                                         // Zahlen, Funktionen (Formatierer) unverändert

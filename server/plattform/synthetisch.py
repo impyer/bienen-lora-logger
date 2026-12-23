@@ -71,6 +71,7 @@ FAELLE = {
     "kurzausfall": (z("2026-10-27 06:00"), z("2026-10-27 07:30")),  # Logger 4: 3 Nachrichten fehlen, Abstand 120 min
     "ungueltig": z("2026-10-20 03:00"),                             # Logger 1 TempIn 99,9 °C, nach Import als ungültig markiert
 }
+BODEN_AB = z("2026-10-14 12:00")                                   # Bodensonde am Hauptstand geht in Betrieb
 VERSATZ_STATION = 1.5   # Luft an der Wetterstation wärmer als der Außenfühler am Kasten: Verwechslungen fallen auf
 FCNT_START = 16000      # Logger 1 läuft am 08.10. über 16383 und beginnt wieder bei 0 (ABP-Reset, bewusst akzeptiert)
 DOPPELT_JEDE = 97       # jede 97. Nachricht stellt TTN ein zweites Mal zu
@@ -153,6 +154,14 @@ class Modell:
             "wind_ms": round(2 + 1.5 * tagesgang(t), 1), "gust_ms": round(4 + 3 * tagesgang(t), 1),
             "wind_dir_deg": round(richtung), "rain_mmh": regen_mmh,
         }
+
+
+    def boden(self, t):
+        """Bodensonde: je tiefer, desto kleiner und später der Tagesgang (5 cm weiß, 20 cm rot, 50 cm schwarz)"""
+        tage = (t - START).total_seconds() / 86400
+        return {"temp_weiss": round(12.5 - 0.17 * tage + 3.0 * tagesgang(t - timedelta(hours=1)), 2),
+                "temp_rot": round(13.5 - 0.14 * tage + 0.8 * tagesgang(t - timedelta(hours=5)), 2),
+                "temp_schwarz": round(14.5 - 0.09 * tage, 2)}
 
 
 # ---------------------------------------------------------------- Rohprotokolle
@@ -243,6 +252,9 @@ def wetter_zeilen(m):
         msg = uplink("wetterstation-01", 3, fcnt, ttn_text(t + timedelta(seconds=2), 476207), d, rssi=-66)
         fcnt += 1
         zeilen.append(protokollzeile("geraet", "wetterstation-01", msg, ttn_text(t)[:19] + "Z"))
+        if t >= BODEN_AB:
+            msg = uplink("bodensonde-01", 2, fcnt, ttn_text(t + timedelta(seconds=20), 1000), m.boden(t), rssi=-75)
+            zeilen.append(protokollzeile("geraet", "bodensonde-01", msg, ttn_text(t)[:19] + "Z"))
     return zeilen
 
 
@@ -336,6 +348,14 @@ def stammdaten_schreiben(cur):
     for feld, groesse in WETTER_KANAELE:
         cur.execute("INSERT INTO kanal(geraet_id,quellfeld,messgroesse_code,messstelle_id,gueltig) VALUES (%s,%s,%s,%s,%s)",
                     (w, feld, groesse, ms, bereich(beginn)))
+
+    b = eins("INSERT INTO geraet(name, art, modell) VALUES ('bodensonde-01','boden','Dragino LSN50v2-D23') RETURNING id")
+    cur.execute("INSERT INTO geraet_zuordnung(geraet_id,stand_id,gueltig) VALUES (%s,%s,%s)", (b, k["stand1"], bereich(beginn)))
+    for feld, tiefe in (("temp_weiss", 5), ("temp_rot", 20), ("temp_schwarz", 50)):
+        ms = eins("INSERT INTO messstelle(stand_id, zone, tiefe_cm, bezeichnung) VALUES (%s,'boden',%s,%s) RETURNING id",
+                  (k["stand1"], tiefe, f"{tiefe} cm"))
+        cur.execute("INSERT INTO kanal(geraet_id,quellfeld,messgroesse_code,messstelle_id,gueltig) VALUES (%s,%s,'temperatur',%s,%s)",
+                    (b, feld, ms, bereich(beginn)))
 
     # Stockkarte
     cur.execute("INSERT INTO durchsicht(volk_id,zeit,notiz) VALUES (%s,%s,'Brut auf 6 Waben, ruhig')",

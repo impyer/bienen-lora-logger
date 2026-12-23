@@ -18,6 +18,8 @@ Eingänge (server/eingang, bienen, umwelt) → JSONL-Rohprotokolle → importer.
 | `api/anmeldung.py` | ein Konto, scrypt-Hash, signiertes Sitzungscookie, CSRF-Token, Bremse gegen Durchprobieren |
 | `api/verwaltung.py`, `api/stammdaten.py` | Stammdaten-Pflege: Endpunkte mit Eingabeprüfung; fachliche Aktionen mit Historie |
 | `api/auswertung.py` | Vorher/Nachher zu einem Stockkarten-Ereignis, Völkervergleich (Nachtmedian, Tagesbilanz, Summen, Plausibilitätshinweise) |
+| `api/messwertwahl.py` | freie Auswahl der Analyseseite: was es im Zeitraum gibt, beliebige Reihen mehrerer Völker und ihrer Stände |
+| `demo_starten.sh` | Oberfläche mit Beispieldaten starten (nur Testdatenbank) |
 | `api/katalog.py` | Standardkatalog der Messgrößen, Kanalvorlagen (beelogger, SenseCAP S2120), Standard-Checkliste der Durchsicht |
 | `api/stockkarte.py`, `api/stockkarte_api.py` | Stockkarte: Durchsicht mit Werten je Eingabetyp, Maßnahme, Varroa, Aufgabe; Ändern und Löschen |
 | `web/` | Oberfläche: Vue 3 und Apache ECharts ohne Build-Schritt (`vendor/README.md`) |
@@ -48,6 +50,11 @@ Alle lesend. Ohne Sitzung erreichbar sind nur `GET /api/gesundheit` und `POST /a
 |---|---|
 | `GET /api/voelker/{id}/vorher_nachher?art=massnahme\|durchsicht\|varroa&ereignis_id=&tage=1\|3\|7\|14` | Mittelwerte im Fenster vor dem Beginn und nach dem Ende des Ereignisses: Tagesbilanz (kg/Tag), Temperaturen je Messstelle, Luft am Stand, Milbenfall pro Tag; mit Anzahl der Werte |
 | `GET /api/vergleich?volk_ids=1,2&von&bis` | je Volk Nachtmedian 00–04 Uhr (`gewicht_tagesreferenz`), Tagesbilanz mit `mit_eingriff`, Summe (alle bzw. ohne Eingriffstage), Sprünge über 1 kg ohne Eingriff, Sensor-Fehlercodes −127/85 °C (Hinweis zu PLT26-11), Anzahl Messpunkte |
+
+| `GET /api/auswertung/auswahl?von&bis` | Völker, die im Zeitraum an einem Stand standen (auch inzwischen aufgelöste), wählbare Reihen mit den Völkern bzw. Ständen, die Werte haben, letzter Messwert |
+| `GET /api/auswertung?volk_ids=1,2&reihen=&von&bis&verdichtung=auto\|viertelstunde\|stunde\|tag&wert=standard\|mittel\|min\|max&fehlcodes=` | gewählte Reihen mit Kleinst-, Mittel- und Größtwert aus den Einzelwerten |
+
+Schlüssel einer Reihe: `volk.<messgröße>.<zone>`, `stand.<messgröße>.<zone>[@<tiefe>]` oder `rechnung.<tagesbilanz|nachtmedian|milbenfall|regen>`, z. B. `volk.gewicht.waage,stand.temperatur.boden@5,rechnung.regen` (höchstens 20). Umweltreihen gehören zu den Ständen der gewählten Völker. Ein Tag ist der Ortstag. Richtungen und Zähler behalten ihre eigene Verdichtung. Tage mit Eingriff fehlen in der Tagesbilanz und stehen in `eingriffstage`. Temperatur-Fehlercodes (−127/85 °C) sind ausgelassen und in `fehlcodes` gezählt; `fehlcodes=true` nimmt sie auf.
 
 Keine biologische Deutung: Hinweise sagen nur, wo eine Maßnahme fehlt oder ein Sensor zu prüfen ist.
 
@@ -112,7 +119,8 @@ Fehler: 400 bei ungültiger Zeit, Zeitraum über 400 Tage oder unbekannter Messg
   - **Vorher/Nachher** zum gewählten Eintrag (± 1/3/7 Tage) mit Bändern im Diagramm; Tage mit Eingriff zählen nicht zur Tagesbilanz und werden genannt.
   - Tagesbilanz (Achse nach den Tagen ohne Eingriff, Eingriffe abgeschnitten mit Wert); **Stockkarte** als Chronik mit „bearbeiten“.
   - Am Handy: Messwerte-Auswahl zugeklappt über dem Diagramm.
-- **Analysen & Vergleich** (Vorbild beelogger): Stand und Völker wählen; Kennzahlen; Nachtmedian je Volk (relativ oder absolut); Tagesbilanz je Volk (Eingriffstage grau schraffiert); Summe der Tagesbilanzen (wahlweise ohne Eingriffstage); letzte Nacht als Balken; Methodik; Hinweise; Tagestabelle.
+- **Analysen & Vergleich, „Messwerte auswerten“**: Völker mehrerer Stände und beliebige Messwerte wählen, überlagert (höchstens drei Einheiten) oder als Spuren; Schnellwahl, Verdichtung, Kennwert, Gewicht relativ, Stockkarten-Einträge, Wertetabelle. Bei mehreren Völkern steht die Farbe für das Volk und die Strichart für den Messwert, Umwelt ist grau. Die Auswahl steht in der Adresse.
+- **Analysen & Vergleich, „Gewichtsvergleich“** (Vorbild beelogger): Stand und Völker wählen; Kennzahlen; Nachtmedian je Volk (relativ oder absolut); Tagesbilanz je Volk (Eingriffstage grau schraffiert); Summe der Tagesbilanzen (wahlweise ohne Eingriffstage); letzte Nacht als Balken; Methodik; Hinweise; Tagestabelle.
 - **Umwelt**: Klima, Wind (Richtung als Pfeile) und Regen eines Stands.
 - **Datenquellen**: was der Importer nicht zuordnen konnte, Geräte, Importstand.
 - **Stockkarte** (Handy zuerst): Reiter Durchsicht, Maßnahme, Varroa, Aufgabe; Völker je Stand ankreuzen (auch „alle“); Checkliste nach Gruppen mit Knöpfen für ja/nein und 1–5; offene Aufgaben zum Abhaken. Im Cockpit stehen die Merkmalswerte und ein Link „bearbeiten“ je Eintrag.
@@ -138,6 +146,14 @@ Grenzen:
 - Die CSP erlaubt `unsafe-eval`, weil Vue ohne Build die Vorlagen im Browser übersetzt. Es gibt keine Inline-Skripte.
 - Die Bremse gilt je Adresse; hinter dem Proxy ist das eine gemeinsame Bremse.
 - Kein Offline-Zwischenspeicher: Die Stockkarte braucht am Stand eine Verbindung (WLAN laut Konzept §6a, Abdeckung **[PRÜFEN]**). Fotos (`anhang`) und der Export an BEEP fehlen noch.
+
+## Mit Beispieldaten ausprobieren
+
+```bash
+bash server/plattform/demo_starten.sh "dbname=bienen_test user=bienen"   # auf der ThinkStation: sudo -u bienen …
+```
+
+Lädt den synthetischen Oktober 2026 in die **Testdatenbank** (löscht dort das Schema `bienen`) und startet die Oberfläche auf `127.0.0.1:8082`; Passwort und Adressen stehen in der Ausgabe. Datenbanken ohne „test“ im Namen lehnt das Skript ab.
 
 ## Tests
 

@@ -88,6 +88,7 @@ input, select, textarea { font: inherit; color: var(--text); background: var(--f
   .cockpit { display: flex; flex-direction: column; }
   .cockpit > div, .cockpit > .seitenleiste { display: contents; }
   .cockpit .messwahl { order: -1; }
+  .cockpit > div > *, .cockpit > .seitenleiste > * { width: 100%; }
 }
 details.messwahl > summary { list-style: none; cursor: pointer; }
 details.messwahl > summary::-webkit-details-marker { display: none; }
@@ -189,3 +190,23 @@ details summary { cursor: pointer; color: var(--link); }
 .chip.grau { background: transparent; color: var(--leise); border: 1px dashed var(--linie2); }
 .punkt { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--text); vertical-align: middle; }
 .volkliste td, .volkliste th { white-space: nowrap; }
+
+/* Analysen: freie Messwertauswahl */
+.reiter { display: flex; gap: 4px; border-bottom: 1px solid var(--linie2); margin: 8px 0 14px; }
+.reiter a { padding: 8px 14px; color: var(--text2); text-decoration: none; border-bottom: 3px solid transparent; margin-bottom: -1px; }
+.reiter a.aktiv { color: var(--text); font-weight: 600; border-bottom-color: var(--akzent); }
+.auswahlleiste { margin-bottom: 16px; }
+.auswahlleiste .zeile { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+.auswahlleiste .standname { min-width: 9em; }
+.auswahlleiste .zeitraum { margin: 4px 0 0; }
+.volkknopf { display: inline-flex; align-items: center; gap: 8px; color: var(--leise); }
+.volkknopf.gewaehlt { color: var(--text); background: var(--gewaehlt); border-color: var(--leise); font-weight: 600; }
+.farbpunkt { width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--linie2); }
+.reihenlegende { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 12px 0 8px; padding: 0; }
+.reihenlegende li { display: inline-flex; align-items: center; gap: 8px; }
+.reihenlegende i { width: 26px; border-top: 3px solid; }
+.auswertung-marken { display: flex; flex-wrap: wrap; gap: 6px; }
+.schnellwahl { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+.schnellwahl button { font-size: 12px; padding: 5px 10px; }
+.messwahl label select { margin-left: auto; }
+@media (max-width: 600px) { .auswahlleiste .standname { min-width: 100%; } .volkknopf { padding: 9px 12px; } }

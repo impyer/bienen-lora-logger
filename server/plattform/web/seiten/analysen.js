@@ -2,23 +2,24 @@
 // Copyright (C) 2026 Philipp Schnabel
 // Analysen & Völkervergleich nach dem Designentwurf (Vorbild beelogger): Nachtmedian 00–04 Uhr, Tagesbilanz,
 // Summen, Plausibilitätshinweise, Tabelle je Tag. Gleicher Berechnungsstandard für alle Völker (berechnung@version).
-//   #/analysen?stand=1&tage=30&bis=ISO&voelker=1,2
+//   #/analysen?ansicht=gewicht&stand=1&tage=30&bis=ISO&voelker=1,2
 import { defineComponent } from '../vendor/vue.esm-browser.prod.js';
 import { holen } from '../api.js';
 import { zahl } from '../diagramm.js';
 import { VOLKFARBEN, bilanzVergleichOptionen, referenzOptionen, summenOptionen } from '../stapel.js';
 import { letzteBilanzMittel, vergleichHinweise, vorzeichen } from '../kennzahlen.js';
+import { AnalyseReiter } from './auswerten.js';
 import { Diagramm, Zeitraum, Zustand, zeitraumParameter } from './komponenten.js';
 
 export default defineComponent({
-  components: { Diagramm, Zeitraum, Zustand },
+  components: { AnalyseReiter, Diagramm, Zeitraum, Zustand },
   props: { route: Object },
   emits: ['fehler', 'navigieren'],
   data: () => ({ staende: [], daten: null, relativ: true, ohneEingriff: true, laden: true, fehler: '', farben: VOLKFARBEN }),
   template: `
     <section>
-      <p class="klein" style="text-transform: uppercase; letter-spacing: .06em; font-weight: 600">Bienenlogger / Analyse</p>
-      <h1>Analysen & Völkervergleich</h1>
+      <h1>Analysen & Vergleich</h1>
+      <AnalyseReiter aktiv="gewicht" :route="route" />
       <p class="hinweis">beelogger-orientiert: Median der Nachtwerte, Tagesbilanz, Summen, Plausibilitätsprüfung und Eingriffsbezug.</p>
       <Zustand :laden="laden" :fehler="fehler" />
       <template v-if="!laden">

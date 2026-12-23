@@ -7,12 +7,14 @@
 //   #/datenquellen          unbenannte Felder, Zuordnungen, Import
 //   #/verwaltung            Stammdaten pflegen: Stände, Völker, Beuten, Geräte, Kanäle (Phase C, Teil 1)
 //   #/stockkarte            Durchsicht, Maßnahme, Varroa, Aufgabe erfassen und bearbeiten (Phase C, Teil 2)
-//   #/analysen              Analysen & Völkervergleich (Nachtmedian, Tagesbilanz, Summen; Vorbild beelogger)
+//   #/analysen              Messwerte frei wählen und überlagern (seiten/auswerten.js)
+//   #/analysen?ansicht=gewicht  Gewichtsvergleich (Nachtmedian, Tagesbilanz, Summen; Vorbild beelogger)
 import { createApp, defineComponent, reactive } from './vendor/vue.esm-browser.prod.js';
 import { NichtAngemeldet, anmeldungAnfordernSetzen, csrfSetzen, holen, senden, standPruefen } from './api.js';
 import Anmelden from './seiten/anmelden.js';
 import Datenquellen from './seiten/datenquellen.js';
 import Analysen from './seiten/analysen.js';
+import Auswerten from './seiten/auswerten.js';
 import Uebersicht from './seiten/uebersicht.js';
 import Stockkarte from './seiten/stockkarte.js';
 import Verwaltung from './seiten/verwaltung.js';
@@ -30,7 +32,7 @@ const NAVIGATION = [['/', 'Bienenstand'], ['/analysen', 'Analysen & Vergleich'],
 window.addEventListener('hashchange', () => Object.assign(route, routeLesen()));
 
 const Wurzel = defineComponent({
-  components: { Analysen, Anmelden, Datenquellen, Stockkarte, Uebersicht, Umwelt, Verwaltung, Volk },
+  components: { Analysen, Anmelden, Auswerten, Datenquellen, Stockkarte, Uebersicht, Umwelt, Verwaltung, Volk },
   data: () => ({ route, angemeldet: null, navigation: NAVIGATION, standHinweis: null, wartende: [] }),
   template: `
     <header class="kopf">
@@ -44,7 +46,7 @@ const Wurzel = defineComponent({
       <p v-if="standHinweis" class="warnung" role="alert">{{ standHinweis }}</p>
       <p v-if="angemeldet === null" class="hinweis">Lädt …</p>
       <Anmelden v-else-if="!angemeldet" @angemeldet="sitzungLaden" />
-      <component v-else :is="seite.komponente" v-bind="seite.props" :key="route.schluessel" :route="route"
+      <component v-else :is="seite.komponente" v-bind="seite.props" :key="seite.schluessel || route.schluessel" :route="route"
                  @fehler="fehler" @navigieren="navigieren" />
     </main>
     <div v-if="wartende.length" class="ueberlagerung" role="dialog" aria-modal="true" aria-labelledby="ablauf-titel">
@@ -63,7 +65,9 @@ const Wurzel = defineComponent({
       if (p === '/datenquellen') return { komponente: 'Datenquellen', props: {} };
       if (p === '/verwaltung') return { komponente: 'Verwaltung', props: {} };
       if (p === '/stockkarte') return { komponente: 'Stockkarte', props: {} };
-      if (p === '/analysen') return { komponente: 'Analysen', props: {} };
+      if (p === '/analysen' && this.route.query.ansicht === 'gewicht') return { komponente: 'Analysen', props: {} };
+      // bleibt beim Ändern der Auswahl stehen und lädt selbst nach, sonst flackert die Seite bei jedem Häkchen
+      if (p === '/analysen') return { komponente: 'Auswerten', props: {}, schluessel: 'auswerten' };
       return { komponente: 'Uebersicht', props: {} };
     },
   },

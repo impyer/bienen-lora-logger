@@ -101,8 +101,8 @@ export function stapelOptionen(antwort, katalogListe, { sichtbar = null, relativ
                  { type: 'text', left: 12 + f.titel.length * 7.2, top: oben + 1,
                    style: { text: (relativ && f.achse === 'gewicht' ? 'Δ ' : '') + f.einheit, fontSize: 11, fill: '#5b635e' } });
     oben += titel;
-    grid.push({ left: links, right: rechts, top: oben, height: hoehe });
-    xAxis.push({ type: 'time', gridIndex: i, min, max, axisLabel: { show: i === fs.length - 1, formatter: achsenText, hideOverlap: true, color: '#5b635e' },
+    grid.push({ left: links, right: rechts, top: oben, height: hoehe, outerBoundsMode: 'none' });
+    xAxis.push({ type: 'time', gridIndex: i, min, max, containShape: false, axisLabel: { show: i === fs.length - 1, formatter: achsenText, hideOverlap: true, alignMaxLabel: 'right', color: '#5b635e' },
                  axisTick: { show: i === fs.length - 1 }, axisLine: { lineStyle: { color: '#cdd3cb' } }, splitLine: { show: true, lineStyle: { color: '#eef1ec' } } });
     yAxis.push({ type: 'value', gridIndex: i, scale: !['milbenfall', 'regenmenge'].includes(f.achse), splitNumber: 3, axisLabel: { color: '#5b635e', fontSize: 11 },
                  splitLine: { lineStyle: { color: '#eef1ec' } }, ...(f.achse === 'richtung' ? { min: 0, max: 360, interval: 90, scale: false } : {}) });
@@ -135,8 +135,8 @@ export function stapelOptionen(antwort, katalogListe, { sichtbar = null, relativ
   // Ereignisleiste: Buchstabenmarken über dem obersten Feld (eigenes, unsichtbares Raster)
   if (liste.length) {
     const n = grid.length;
-    grid.push({ left: links, right: rechts, top: 4, height: 24 });
-    xAxis.push({ type: 'time', gridIndex: n, min, max, show: false });
+    grid.push({ left: links, right: rechts, top: 4, height: 24, outerBoundsMode: 'none' });
+    xAxis.push({ type: 'time', gridIndex: n, min, max, containShape: false, show: false });
     yAxis.push({ type: 'value', gridIndex: n, show: false, min: 0, max: 1 });
     series.push({ name: 'Stockkarte', type: 'scatter', xAxisIndex: n, yAxisIndex: n, symbol: 'roundRect', symbolSize: [18, 18], z: 5,
                   // Ereignisse, die vor dem Zeitraum beginnen und hineinreichen (z. B. Behandlung), stehen am linken Rand

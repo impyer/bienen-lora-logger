@@ -19,14 +19,14 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import abfragen, auswertung, stammdaten, stockkarte_api, verwaltung
+from . import abfragen, auswertung, messwertwahl, stammdaten, stockkarte_api, verwaltung
 from .anmeldung import COOKIE, Bremse, csrf_gueltig, csrf_token, passwort_pruefen, sitzung_erzeugen, sitzung_gueltig
 from .verdichtung import MAX_ZEITRAUM, raster
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 # Stand der Schnittstelle; web/api.js führt denselben Wert. Bei neuen oder geänderten Endpunkten in beiden Dateien
 # erhöhen: Die Oberfläche meldet dann einen Server, der noch mit altem Code läuft (PLT26-17).
-API_STAND = 4
+API_STAND = 5
 VORGABEN = {"dsn": "", "dsn_schreiben": "", "passwort_hash": "", "sitzungsschluessel": "", "cookie_sicher": True,
             "sitzung_tage": 90, "protokolle": {}}
 CSP = ("default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
@@ -88,6 +88,17 @@ def messgroessen_waehlen(cur, text):
     if unbekannt:
         raise HTTPException(400, "unbekannte Messgröße: " + ", ".join(unbekannt))
     return {c: katalog[c] for c in codes}
+
+
+def voelker_lesen(text):
+    """'1,2' → [1, 2] ohne Dopplungen; 400 bei anderem Text oder mehr als 30 Völkern"""
+    try:
+        ids = sorted({int(x) for x in text.split(",") if x.strip()})
+    except ValueError:
+        raise HTTPException(400, "volk_ids: Zahlen durch Komma getrennt") from None
+    if not 1 <= len(ids) <= 30 or not all(0 < i < 2**31 for i in ids):
+        raise HTTPException(400, "1 bis 30 Völker")
+    return ids
 
 
 class Anmeldung(BaseModel):
@@ -280,14 +291,22 @@ def erstellen(konfig=None, verbinden=None, verbinden_schreiben=None):
 
     @app.get("/api/vergleich", dependencies=nur_angemeldet)
     def vergleich(volk_ids: str, von: Optional[str] = None, bis: Optional[str] = None, cur=Depends(cursor)):
-        try:
-            ids = sorted({int(x) for x in volk_ids.split(",") if x.strip()})
-        except ValueError:
-            raise HTTPException(400, "volk_ids: Zahlen durch Komma getrennt") from None
-        if not 1 <= len(ids) <= 30:
-            raise HTTPException(400, "1 bis 30 Völker")
+        ids = voelker_lesen(volk_ids)
         von_t, bis_t = zeitraum(von, bis)
         return {"von": von_t, "bis": bis_t, "voelker": auswertung.vergleich(cur, ids, von_t, bis_t)}
+
+    @app.exception_handler(messwertwahl.Ungueltig)
+    async def ungueltig(request, e):
+        return JSONResponse({"detail": str(e)}, status_code=400)
+
+    @app.get("/api/auswertung/auswahl", dependencies=nur_angemeldet)
+    def auswertung_auswahl(von: Optional[str] = None, bis: Optional[str] = None, cur=Depends(cursor)):
+        return messwertwahl.auswahl(cur, *zeitraum(von, bis))
+
+    @app.get("/api/auswertung", dependencies=nur_angemeldet)
+    def auswertung_frei(volk_ids: str, reihen: str = "", von: Optional[str] = None, bis: Optional[str] = None,
+                        verdichtung: str = "auto", wert: str = "standard", fehlcodes: bool = False, cur=Depends(cursor)):
+        return messwertwahl.auswerten(cur, voelker_lesen(volk_ids), reihen, *zeitraum(von, bis), verdichtung, wert, fehlcodes)
 
     @app.get("/api/pruefungen", dependencies=nur_angemeldet)
     def pruefungen(cur=Depends(cursor)):

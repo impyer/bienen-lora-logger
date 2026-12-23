@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { achsenText, bilanzOptionen, bisTag, datenBeginn, ereignisMarken, farbenAnpassen, ortstag, regenMengen, tagesEnde, verlaufOptionen, windrose, windroseOptionen, zeitraum } from '../../server/plattform/web/diagramm.js';
 import { bilanzVergleichOptionen, ereignisListe, milbenTage, referenzOptionen, stapelOptionen, summenOptionen } from '../../server/plattform/web/stapel.js';
+import { achsenListe, auswahlGruppen, auswertungOptionen, balkenHoehe, darstellung, groessenName, punkteVon, reihenStil, schnellwahlSchluessel, tooltipText, volkFarben, wertetabelle } from '../../server/plattform/web/auswertung.js';
 import { chronik, cockpitKennzahlen, istZeitpunkt, letzteBilanzMittel, vergleichHinweise, veraltet, vorzeichen } from '../../server/plattform/web/kennzahlen.js';
 
 let anz = 0, fehler = 0;
@@ -274,6 +275,86 @@ test('Völkervergleich: Mittel der letzten Tagesbilanz ohne Eingriff; Hinweise m
     'B: Sprung -3,02 kg am 28.10. ohne erfassten Eingriff – Maßnahme nachtragen oder Messung prüfen',
     'B: 2 Temperaturwert(e) mit Sensor-Fehlercode (−127 / 85 °C) – Sensor prüfen (PLT26-11)']);
   assert.deepEqual([vorzeichen(0.004), vorzeichen(-0.004), vorzeichen(1.234)], ['±0,00', '±0,00', '+1,23']);
+});
+
+// ---------------------------------------------------------------- freie Messwertauswahl (auswertung.js)
+const VZ = { gewicht: { code: 'gewicht', name: 'Gewicht', einheit: 'kg', achse: 'gewicht', darstellung: 'linie' },
+             temperatur: { code: 'temperatur', name: 'Temperatur', einheit: '°C', achse: 'temperatur', darstellung: 'linie' },
+             feuchte: { code: 'feuchte', name: 'Relative Feuchte', einheit: '%', achse: 'feuchte', darstellung: 'linie' },
+             regen: { code: 'regen', name: 'Regenmenge', einheit: 'mm', achse: 'regenmenge', darstellung: 'balken' } };
+const wahlReihe = (schluessel, bezug_id, mehr = {}) => { const [bezug, messgroesse, zone] = schluessel.split('.');
+  return { schluessel, bezug: bezug === 'rechnung' ? 'stand' : bezug, bezug_id, messgroesse, zone: zone || null, tiefe_cm: null, messstelle_id: 1, raster_s: 3600, werte: 2,
+           name: (bezug === 'volk' ? 'Volk ' : 'Stand ') + bezug_id, punkte: [['2026-10-10T00:00:00Z', 30], ['2026-10-10T01:00:00Z', 31.5]], ...mehr }; };
+const wahlAntwort = (voelker, reihen) => ({ von: '2026-10-01T00:00:00Z', bis: '2026-10-31T00:00:00Z', raster_s: 3600, voelker: voelker.map((id) => ({ id, name: 'Volk ' + id, stand_ids: [1] })), reihen });
+
+test('Auswertung: Namen mit Ort und Tiefe, Auswahl nur für gewählte Völker und deren Stände', () => {
+  assert.equal(groessenName({ messgroesse: 'temperatur', zone: 'boden', tiefe_cm: '5' }, VZ), 'Temperatur Boden 5 cm');
+  assert.equal(groessenName({ messgroesse: 'gewicht', zone: 'waage', tiefe_cm: null }, VZ), 'Gewicht');
+  const g = [{ schluessel: 'volk.temperatur.brutnest', bezug: 'volk', messgroesse: 'temperatur', zone: 'brutnest', ids: [1] },
+             { schluessel: 'volk.gewicht.waage', bezug: 'volk', messgroesse: 'gewicht', zone: 'waage', ids: [1, 2] },
+             { schluessel: 'stand.temperatur.luft_stand', bezug: 'stand', messgroesse: 'temperatur', zone: 'luft_stand', ids: [7] },
+             { schluessel: 'rechnung.regen', bezug: 'stand', messgroesse: 'regen', zone: null, ids: [1], berechnet: true }];
+  const a = auswahlGruppen(g, [{ id: 1, stand_ids: [1] }], VZ);
+  assert.deepEqual(Object.fromEntries(Object.entries(a).map(([t, l]) => [t, l.map((x) => x.name)])), { 'Am Volk': ['Gewicht', 'Temperatur Brutnest'], Berechnet: ['Regenmenge'] });
+  assert.deepEqual(Object.keys(auswahlGruppen(g, [{ id: 2, stand_ids: [7] }], VZ)), ['Am Volk', 'Umwelt am Stand']);
+  assert.deepEqual(schnellwahlSchluessel(['volk.gewicht.*', 'rechnung.regen'], g), ['volk.gewicht.waage', 'rechnung.regen']);
+});
+
+test('Auswertung: Farbe gehört zum Volk und bleibt beim Ab- und Zuwählen; neuntes Volk bekommt einen freien Platz', () => {
+  const alle = Array.from({ length: 9 }, (_, i) => ({ id: i + 1 }));
+  const beide = volkFarben(alle, [1, 2, 3]), ohne = volkFarben(alle, [2, 3]);
+  assert.equal(ohne[2], beide[2]);
+  assert.equal(ohne[3], beide[3]);
+  const f = volkFarben(alle, [1, 9]);
+  assert.notEqual(f[1], f[9]);
+  assert.equal(new Set(Object.values(volkFarben(alle, [2, 3, 4, 5, 6, 7, 8, 9]))).size, 8);
+  const s = reihenStil(wahlAntwort([1, 2], [wahlReihe('volk.temperatur.brutnest', 1), wahlReihe('volk.temperatur.aussen', 1), wahlReihe('volk.temperatur.brutnest', 2), wahlReihe('stand.temperatur.luft_stand', 1)]), VZ, beide);
+  assert.deepEqual(s.map((r) => r.farbe), [beide[1], beide[1], beide[2], '#5b635e']);
+  assert.deepEqual(s.map((r) => r.strich), ['solid', 'dashed', 'solid', 'solid']);
+  assert.deepEqual([s[0].titel, s[3].titel], ['Volk 1 · Temperatur Brutnest', 'Temperatur Luft am Stand']);
+  const ein = reihenStil(wahlAntwort([1], [wahlReihe('volk.gewicht.waage', 1), wahlReihe('volk.temperatur.brutnest', 1)]), VZ, {});
+  assert.equal(ein[0].titel, 'Gewicht');
+  assert.notEqual(ein[0].farbe, ein[1].farbe);
+});
+
+test('Auswertung: überlagert je Einheit eine Achse, höchstens drei; Spuren untereinander mit gleicher Zeitachse', () => {
+  assert.deepEqual([darstellung('', 1), darstellung('', 2), darstellung('', 3), darstellung('ueberlagert', 3), darstellung('ueberlagert', 4), darstellung('spuren', 1), darstellung('x', 1)],
+                   ['ueberlagert', 'ueberlagert', 'spuren', 'ueberlagert', 'spuren', 'spuren', 'ueberlagert']);
+  const a = wahlAntwort([1], [wahlReihe('volk.gewicht.waage', 1), wahlReihe('volk.temperatur.brutnest', 1), wahlReihe('rechnung.regen', 1), wahlReihe('stand.temperatur.luft_stand', 1)]);
+  assert.deepEqual(achsenListe(a.reihen, VZ), ['gewicht', 'temperatur', 'regenmenge']);
+  const daten = (o) => o.series.filter((s) => !/^(marken|karte)/.test(s.id));
+  const u = auswertungOptionen(a, VZ, { sicht: 'ueberlagert' });
+  assert.equal(u.grid.length, 1);
+  assert.deepEqual(u.yAxis.map((y) => [y.name, y.position, y.offset]), [['kg', 'left', 0], ['°C', 'right', 0], ['mm', 'right', 52]]);
+  assert.deepEqual(daten(u).map((s) => s.yAxisIndex), [0, 1, 2, 1]);
+  const s = auswertungOptionen(a, VZ, { sicht: 'spuren' });
+  assert.equal(s.grid.length, 3);
+  assert.deepEqual(daten(s).map((x) => x.xAxisIndex), [0, 1, 1, 2]);
+  assert.ok(s.grid[1].top >= s.grid[0].top + s.grid[0].height && s.xAxis.every((x) => x.min === s.xAxis[0].min && x.max === s.xAxis[0].max));
+  assert.equal(s.xAxis[0].min, Date.parse('2026-10-10T00:00:00Z'));          // beginnt bei den Daten, nicht am 01.10.
+  assert.deepEqual([balkenHoehe(2.4), balkenHoehe(7.2), balkenHoehe(0)], [10, 50, 1]);
+});
+
+test('Auswertung: Einträge je Volk in eigener Zeile, Bänder nur bei einem Volk über dem Diagramm', () => {
+  const e = { durchsichten: [], massnahmen: [{ id: 1, art: 'behandlung', von: '2026-10-05T08:00:00Z', bis: '2026-10-15T08:00:00Z', mittel: '<b>x</b>', zeitgenauigkeit: 'exakt' }], varroa: [], volk_ereignisse: [] };
+  const zwei = auswertungOptionen(wahlAntwort([1, 2], [wahlReihe('volk.gewicht.waage', 1), wahlReihe('volk.gewicht.waage', 2)]), VZ, { ereignisse: { 1: e, 2: e }, farben: { 1: '#257de0', 2: '#f47230' } });
+  const marken = (o) => o.series.find((s) => s.id === 'marken|0').markArea.data.length, karte = zwei.series.filter((s) => s.id.startsWith('karte|'));
+  assert.deepEqual([marken(zwei), karte.length, karte[1].markArea.data.length, karte[1].data[0].itemStyle.borderColor], [0, 2, 1, '#f47230']);
+  assert.ok(karte[0].tooltip.formatter({ name: 'Behandlung', data: karte[0].data[0] }).includes('&lt;b&gt;'));
+  assert.equal(marken(auswertungOptionen(wahlAntwort([1], [wahlReihe('volk.gewicht.waage', 1)]), VZ, { ereignisse: { 1: e } })), 1);
+});
+
+test('Auswertung: relativ nur Gewicht, Tageswerte in der Tagesmitte, Tooltip mit Einheit, Tabelle mit Hinweisen', () => {
+  const r = { ...wahlReihe('volk.gewicht.waage', 1), achse: 'gewicht' };
+  assert.deepEqual(punkteVon(r, true).map((p) => p[1]), [0, 1.5]);
+  assert.deepEqual(punkteVon({ ...r, achse: 'temperatur' }, true).map((p) => p[1]), [30, 31.5]);
+  assert.equal(punkteVon({ ...r, raster_s: 86400 }, false)[0][0], Date.parse('2026-10-10T12:00:00Z'));
+  assert.deepEqual(punkteVon({ ...r, punkte: [['2026-10-10T00:00:00Z', null], ['2026-10-10T01:00:00Z', 5]] }, true).map((p) => p[1]), [null, 0]);
+  const t = tooltipText([{ seriesIndex: 0, seriesId: 'a', axisValue: Date.parse('2026-10-10T00:00:00Z'), value: [0, 1.5] }, { seriesIndex: 1, seriesId: 'marken|0', value: [0, 1] }],
+                        [{ name: '<i>Volk</i>', einheit: 'kg' }, { name: '' }]);
+  assert.ok(t.includes('&lt;i&gt;Volk') && t.includes('<b>1,50</b> kg') && !t.includes('<i>'));
+  const tab = wertetabelle(wahlAntwort([1], [wahlReihe('volk.gewicht.waage', 1, { min: 30, max: 31.5, mittel: 30.75, eingriffstage: ['x'], fehlcodes: 2 }), wahlReihe('rechnung.regen', 1, { summe: 4.2 })]), VZ, {});
+  assert.deepEqual(tab.map((z) => [z.delta, z.hinweis]), [[1.5, '1 Tag mit Eingriff ausgelassen · 2 Sensor-Fehlercodes (−127/85 °C)'], [null, 'Summe 4,2 mm']]);
 });
 
 test('Übersicht „veraltet“ nach 3 h; Maßnahme ohne Ende ist ein Zeitpunkt (1 min), Band bleibt Band', () => {

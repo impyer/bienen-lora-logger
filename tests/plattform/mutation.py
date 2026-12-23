@@ -81,7 +81,7 @@ MUTANTEN = [
     (W + "stapel.js", "if (!(ohneEingriff && b.mit_eingriff)) s += b.bilanz_kg;", "s += b.bilanz_kg;", ["diagramm"]),
     (W + "stapel.js", "value: [min ? Math.max(e.zeit, min) : e.zeit, 0.5]", "value: [e.zeit, 0.5]", ["diagramm"]),
     (W + "stapel.js", "const erster = punkte.find((p) => p[1] !== null);", "const erster = punkte[0];", ["diagramm"]),
-    (W + "stapel.js", "scale: f.achse !== 'milbenfall'", "scale: true", ["diagramm"]),
+    (W + "stapel.js", "scale: !['milbenfall', 'regenmenge'].includes(f.achse)", "scale: true", ["diagramm"]),
     (W + "stapel.js", "zoomOnMouseWheel: 'ctrl'", "zoomOnMouseWheel: true", ["diagramm"]),
     (W + "stapel.js", "axisLabel: { show: i === fs.length - 1,", "axisLabel: { show: true,", ["diagramm"]),
     (W + "diagramm.js", "export function zahl(w, stellen = 1) {", "export function zahl(w, stellen = 1) { stellen = 0;", ["diagramm"]),
