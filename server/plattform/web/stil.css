@@ -183,18 +183,14 @@ details summary { cursor: pointer; color: var(--link); }
 .handlungsbedarf h3 { margin: 0 0 6px; font-size: 14px; }
 .handlungsbedarf ul { margin: 0; padding-left: 0; list-style: none; display: grid; gap: 4px; }
 .technik-hinweis { margin: 0 0 10px; }
-.volkkachel .kachelkopf { display: flex; gap: 10px; align-items: flex-end; }
-.volkkachel .status { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-.beute rect.brut { fill: #c9a26b; stroke: #7a5a2b; stroke-width: 1; }
-.beute rect.honig { fill: #f2d16b; stroke: #9a7b16; stroke-width: 1; }
 .chip.grau { background: transparent; color: var(--leise); border: 1px dashed var(--linie2); }
 .punkt { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--text); vertical-align: middle; }
 .volkliste td, .volkliste th { white-space: nowrap; }
 
 /* Analysen: freie Messwertauswahl */
-.reiter { display: flex; gap: 4px; border-bottom: 1px solid var(--linie2); margin: 8px 0 14px; }
-.reiter a { padding: 8px 14px; color: var(--text2); text-decoration: none; border-bottom: 3px solid transparent; margin-bottom: -1px; }
-.reiter a.aktiv { color: var(--text); font-weight: 600; border-bottom-color: var(--akzent); }
+.analysereiter { display: flex; gap: 4px; border-bottom: 1px solid var(--linie2); margin: 8px 0 14px; }
+.analysereiter a { padding: 8px 14px; color: var(--text2); text-decoration: none; border-bottom: 3px solid transparent; margin-bottom: -1px; }
+.analysereiter a.aktiv { color: var(--text); font-weight: 600; border-bottom-color: var(--akzent); }
 .auswahlleiste { margin-bottom: 16px; }
 .auswahlleiste .zeile { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
 .auswahlleiste .standname { min-width: 9em; }
@@ -210,3 +206,100 @@ details summary { cursor: pointer; color: var(--link); }
 .schnellwahl button { font-size: 12px; padding: 5px 10px; }
 .messwahl label select { margin-left: auto; }
 @media (max-width: 600px) { .auswahlleiste .standname { min-width: 100%; } .volkknopf { padding: 9px 12px; } }
+
+/* Beutenbild (Proportionen nach BEEP) */
+.beute { display: block; overflow: visible; max-width: 100%; height: auto; }
+.beute rect.brut, .beute rect.honig, .beute rect.futter, .beute rect.gitter { stroke: rgba(0, 0, 0, 0.35); stroke-width: 1; }
+.beute .symbol { fill: none; stroke: var(--leise); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.beute .koenigin { stroke: #1a1f1c; stroke-width: 1.2; }
+.beute .unbekannt { fill: none; stroke: var(--linie2); stroke-dasharray: 3 3; }
+.beute.waehlbar g[data-zarge] { cursor: grab; }
+.beute.waehlbar { touch-action: none; }
+.beute.waehlbar g.gewaehlt > rect:not([fill]) { stroke: var(--text); stroke-width: 2.5; }
+
+/* Bienenstand: Stand als Karte; Völker auf dem Balken, als Karten oder Liste */
+.stand { background: var(--flaeche); border: 1px solid var(--linie); border-radius: var(--radius); padding: 16px 18px; margin: 16px 0; }
+.stand > header { align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+.stand > header h2 { margin: 0; font-size: 18px; }
+.stand > header .rechts { margin-left: auto; }
+.stand .standleiste { margin: 0 0 14px; }
+.stand .wert-kurz { background: var(--flaeche2); border-color: transparent; border-radius: 8px; padding: 6px 12px; flex: 0 1 auto; }
+.stand .wert-kurz strong { font-size: 16px; }
+.stand .handlungsbedarf li { display: flex; gap: 8px; align-items: baseline; }
+.stand .handlungsbedarf { background: var(--flaeche2); padding: 10px 14px; margin-bottom: 14px; border-radius: 8px; }
+.standreihe { display: flex; flex-wrap: wrap; row-gap: 22px; }
+.standplatz { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; min-width: 112px; color: var(--text); text-decoration: none; }
+.standplatz:hover .platzname { text-decoration: underline; }
+.standplatz .balkenholz { align-self: stretch; height: 7px; background: #a98a5f; border-block: 1px solid rgba(0, 0, 0, 0.25); }
+.standplatz .platztext { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 7px 6px 0; min-height: 62px; }
+.standplatz .platzname { font-weight: 600; }
+.ampel { display: inline-flex; gap: 5px; margin-top: 2px; }
+.ampel i { width: 9px; height: 9px; border-radius: 50%; border: 1px dashed var(--leise); }
+.ampel i.ok { background: #2f9e57; border: none; } .ampel i.warn { background: var(--warn-punkt); border: none; } .ampel i.rot { background: #d13a2c; border: none; }
+.stand .kacheln { grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
+.volkkachel { position: relative; padding: 14px 16px 12px; gap: 10px; }
+/* Der Name-Link deckt die ganze Kachel ab; der Knopf „Beute“ liegt darüber */
+.volkkachel .kachelziel::after { content: ''; position: absolute; inset: 0; border-radius: var(--radius); }
+.volkkachel .knopf { position: relative; z-index: 1; }
+.volkkachel .kachelkopf { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.volkkachel .kachelkopf a:not(.knopf) { color: var(--text); font-size: 16px; text-decoration: none; }
+.volkkachel .kachelkopf a:not(.knopf):hover { text-decoration: underline; }
+.volkkachel .kachelleib { display: flex; gap: 6px; align-items: flex-end; flex: 1; }
+.volkkachel .kachelleib.breit { flex-direction: column; align-items: stretch; gap: 12px; }
+.volkkachel .kachelbeute { flex: 0 1 auto; border-bottom: 3px solid #a98a5f; display: flex; justify-content: center; min-height: 60px; align-items: flex-end; margin-left: -4px; }
+.volkkachel .kachelwerte { flex: 1; min-width: 118px; display: flex; flex-direction: column; gap: 3px; }
+.volkkachel .status { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 4px; }
+.volkkachel .breit .status { flex-direction: row; flex-wrap: wrap; }
+.volkliste td { vertical-align: middle; }
+.volkliste .beute { max-width: none; }
+
+.standlegende { margin: 12px 0 0; }
+.standlegende .ampel { margin: 0 2px 0 8px; }
+.volkkachel .knopf { margin: 0; padding: 5px 12px; }
+
+/* Beute gestalten */
+.kopfbeute { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.kopfname { flex: 1; min-width: 200px; }
+.aufbau .karte { margin-bottom: 16px; }
+.aufbauraster { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 0 16px; align-items: start; }
+.aufbauraster .speichern { grid-column: 1 / -1; }
+.aufbauraster fieldset { border: none; margin: 0; padding: 0; }
+.werkbank { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 16px; }
+.vorrat { display: flex; flex-direction: column; gap: 6px; }
+.vorrat button { display: grid; grid-template-columns: 56px 1fr; align-items: center; text-align: left; gap: 4px; padding: 7px 8px; font-size: 13px; min-height: 44px; }
+.buehne { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; min-height: 260px; background: var(--flaeche2); border-radius: 8px; padding: 18px 10px 8px; }
+.buehne .boden { width: 88%; height: 9px; background: #a98a5f; border-block: 1px solid rgba(0, 0, 0, 0.25); }
+.buehne p { margin: 8px 0 0; text-align: center; }
+.zargenliste { list-style: none; margin: 14px 0 0; padding: 0; }
+.zargenliste li { display: flex; flex-wrap: wrap; gap: 6px; padding: 5px 6px; border-bottom: 1px solid var(--linie); border-radius: 6px; }
+.zargenliste li.gewaehlt { background: var(--gewaehlt); }
+.zargenliste button { min-width: 40px; min-height: 40px; }
+.zargenname { flex: 1; display: flex; align-items: center; gap: 10px; border: none; background: none; text-align: left; }
+.zargenname i { width: 22px; height: 16px; border: 1px solid rgba(0, 0, 0, 0.35); border-radius: 3px; }
+.zargenfarbe { flex-basis: 100%; padding: 4px 8px 8px; }
+.farbwahl { display: flex; flex-wrap: wrap; gap: 6px; }
+.farbfeld { position: relative; width: 34px; height: 34px; min-width: 0; min-height: 0; padding: 0; border: 1px solid rgba(0, 0, 0, 0.35); border-radius: 6px; cursor: pointer; }
+.zargenliste .farbfeld { min-width: 34px; min-height: 34px; }
+.farbfeld.gewaehlt { outline: 3px solid var(--text); outline-offset: 1px; }
+.farbfeld.eigene { display: grid; place-items: center; font-size: 18px; background: conic-gradient(#d80d0d, #ffe900, #27820e, #2dbde5, #094da0, #d80d0d); color: #fff; text-shadow: 0 0 3px #000; }
+.farbfeld.eigene input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
+.farbfeld.eigene:focus-within { outline: 3px solid var(--link); }
+.farbfeld.eigene span { pointer-events: none; }
+.aufbau .feld { display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: center; gap: 4px 12px; margin: 10px 0; }
+.aufbau .feld > button.link { grid-column: 2; justify-self: start; }
+.aufbau .feld input[type=number] { width: 6em; }
+.aufbau .masse { display: flex; flex-wrap: wrap; gap: 10px 14px; margin: 12px 0; }
+.aufbau .masse legend { margin-bottom: 4px; }
+.aufbau .masse label { display: flex; align-items: center; gap: 6px; }
+.aufbau .masse input { width: 5.6em; }
+.aufbau .speichern label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 5px 0; }
+.verlauf { list-style: none; display: flex; flex-wrap: wrap; gap: 18px; margin: 0; padding: 0; align-items: flex-end; }
+.verlauf li { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+@media (max-width: 860px) { .aufbauraster { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 480px) {
+  .werkbank { grid-template-columns: minmax(0, 1fr); }
+  .vorrat { display: grid; grid-template-columns: 1fr 1fr; } .vorrat > span { grid-column: 1 / -1; }
+  .aufbau .feld { grid-template-columns: minmax(0, 1fr); } .aufbau .feld > button.link { grid-column: 1; }
+  .standplatz { min-width: 33.33%; flex: 1 1 33.33%; } .stand { padding: 12px; }
+  .stand .kacheln { grid-template-columns: minmax(0, 1fr); }
+}

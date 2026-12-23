@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { achsenText, bilanzOptionen, bisTag, datenBeginn, ereignisMarken, farbenAnpassen, ortstag, regenMengen, tagesEnde, verlaufOptionen, windrose, windroseOptionen, zeitraum } from '../../server/plattform/web/diagramm.js';
 import { bilanzVergleichOptionen, ereignisListe, milbenTage, referenzOptionen, stapelOptionen, summenOptionen } from '../../server/plattform/web/stapel.js';
 import { achsenListe, auswahlGruppen, auswertungOptionen, balkenHoehe, darstellung, groessenName, punkteVon, reihenStil, schnellwahlSchluessel, tooltipText, volkFarben, wertetabelle } from '../../server/plattform/web/auswertung.js';
-import { chronik, cockpitKennzahlen, istZeitpunkt, letzteBilanzMittel, vergleichHinweise, veraltet, vorzeichen } from '../../server/plattform/web/kennzahlen.js';
+import { aufbauText, beutenbild, einfuegen, istUmbau, verschieben, zargenFarbe } from '../../server/plattform/web/beute.js';
+import { chronik, cockpitKennzahlen, handlungsGruppen, istZeitpunkt, letzteBilanzMittel, vergleichHinweise, veraltet, vorzeichen } from '../../server/plattform/web/kennzahlen.js';
 
 let anz = 0, fehler = 0;
 function test(name, fn) {
@@ -355,6 +356,57 @@ test('Auswertung: relativ nur Gewicht, Tageswerte in der Tagesmitte, Tooltip mit
   assert.ok(t.includes('&lt;i&gt;Volk') && t.includes('<b>1,50</b> kg') && !t.includes('<i>'));
   const tab = wertetabelle(wahlAntwort([1], [wahlReihe('volk.gewicht.waage', 1, { min: 30, max: 31.5, mittel: 30.75, eingriffstage: ['x'], fehlcodes: 2 }), wahlReihe('rechnung.regen', 1, { summe: 4.2 })]), VZ, {});
   assert.deepEqual(tab.map((z) => [z.delta, z.hinweis]), [[1.5, '1 Tag mit Eingriff ausgelassen · 2 Sensor-Fehlercodes (−127/85 °C)'], [null, 'Summe 4,2 mm']]);
+});
+
+test('Handlungsbedarf: gleiche Aufgabe in einer Zeile, Rot zuerst, verschiedene Aufgaben getrennt', () => {
+  const v = (id) => ({ id, name: 'Volk ' + id });
+  const g = handlungsGruppen([{ art: 'Aufgabe', stufe: 'warn', volk: v(1), text: 'Futter' }, { art: 'Varroa', stufe: 'rot', volk: v(2), zusatz: '12 Milben/Tag' },
+    { art: 'Aufgabe', stufe: 'warn', volk: v(3), text: 'Futter' }, { art: 'Aufgabe', stufe: 'warn', volk: v(1), text: 'Windel' }, { art: 'Varroa', stufe: 'rot', volk: v(5), zusatz: '40 Milben/Tag' }]);
+  assert.deepEqual(g.map((x) => [x.art, x.text, x.voelker.map((y) => y.id + y.zusatz).join()]), [['Varroa', '', '212 Milben/Tag,540 Milben/Tag'], ['Aufgabe', 'Futter', '1,3'], ['Aufgabe', 'Windel', '1']]);
+});
+
+// ---------------------------------------------------------------- Beute gestalten (beute.js)
+const zg = (...arten) => arten.map((art) => ({ art, farbe: null }));
+const artenVon = (z) => z.map((x) => x.art).join(' ');
+
+test('Beute: Bild mit Farben, Breite nach Rähmchen, Höhe nach Zarge, lückenlos gestapelt', () => {
+  const b = { farbe: '#094da0', rahmen: 11, zargen: [{ art: 'futter', farbe: null }, { art: 'honig', farbe: '#ead49e' }, { art: 'gitter', farbe: null }, { art: 'brut', farbe: null }] };
+  const g = beutenbild(b);
+  assert.deepEqual(g.teile.map((t) => [t.art, t.farbe, t.h]), [['futter', '#094da0', 4], ['honig', '#ead49e', 18], ['gitter', '#9e9e9e', 4], ['brut', '#094da0', 30]]);
+  assert.equal(g.breite, 66);
+  g.teile.slice(1).forEach((t, i) => assert.equal(t.y, g.teile[i].y + g.teile[i].h));
+  assert.equal(g.hoehe, g.teile[3].y + 30);
+  assert.equal(beutenbild({ rahmen: 28, zargen: zg('brut') }).breite, 168);
+  assert.ok(beutenbild({ zarge_hoehe_cm: 22, zargen: zg('brut') }).teile[0].h < 20);
+  assert.equal(beutenbild({ zargen: zg('brut') }).teile[0].farbe, '#f8b133');
+  assert.deepEqual([beutenbild(null).teile, beutenbild(null).breite], [[], 60]);
+  assert.equal(zargenFarbe({ art: 'gitter', farbe: '#d80d0d' }, b), '#d80d0d');
+});
+
+test('Beute: neue Zargen am fachlich richtigen Platz, Futter nur einmal und immer oben', () => {
+  let z = zg('brut');
+  z = einfuegen(z, 'gitter'); assert.equal(artenVon(z), 'gitter brut');
+  z = einfuegen(z, 'honig'); assert.equal(artenVon(z), 'honig gitter brut');
+  z = einfuegen(z, 'brut'); assert.equal(artenVon(z), 'honig gitter brut brut');
+  z = einfuegen(einfuegen(z, 'futter'), 'futter'); assert.equal(artenVon(z), 'futter honig gitter brut brut');
+  assert.equal(artenVon(einfuegen(z, 'honig')), 'futter honig honig gitter brut brut');
+  assert.equal(artenVon(einfuegen(zg('honig'), 'brut')), 'honig brut');
+  assert.equal(artenVon(einfuegen([], 'brut')), 'brut');
+  assert.equal(artenVon(verschieben(z, 4, 1)), 'futter brut honig gitter brut');
+  assert.equal(artenVon(verschieben(z, 1, 0)), artenVon(z));                    // nicht über die Futterzarge
+  assert.equal(verschieben(z, 0, 2), z);                                        // Futterzarge bleibt oben
+  assert.equal(verschieben(z, 4, 9), z);
+  assert.equal(artenVon(z), 'futter honig gitter brut brut');                   // Ausgangsliste unverändert
+});
+
+test('Beute: Umbau an Zargen oder Rähmchenzahl, nicht an der Farbe; Kurztext', () => {
+  const a = { rahmen: 11, zargen: zg('honig', 'brut') };
+  assert.equal(istUmbau(a, { rahmen: 11, zargen: [{ art: 'honig', farbe: '#d80d0d' }, { art: 'brut', farbe: null }] }), false);
+  assert.equal(istUmbau(a, { rahmen: 10, zargen: zg('honig', 'brut') }), true);
+  assert.equal(istUmbau(a, { rahmen: 11, zargen: zg('brut', 'honig') }), true);
+  assert.equal(istUmbau({ rahmen: null, zargen: zg('brut') }, { rahmen: '', zargen: zg('brut') }), false);
+  assert.equal(aufbauText(zg('futter', 'honig', 'honig', 'gitter', 'brut')), '1 Brut · 2 Honig · Gitter · Futter');
+  assert.equal(aufbauText([]), '');
 });
 
 test('Übersicht „veraltet“ nach 3 h; Maßnahme ohne Ende ist ein Zeitpunkt (1 min), Band bleibt Band', () => {

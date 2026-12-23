@@ -224,7 +224,61 @@ try {
     await seite.selectOption('select[aria-label=Sortierung]', 'name');
     const namen = await seite.$$eval('table.volkliste tbody tr td:first-child', (e) => e.map((x) => x.textContent.trim()));
     pruefe('Dashboard: sortiert nach Name', JSON.stringify(namen) === JSON.stringify(['Volk 1 (syn)', 'Volk 2 (syn)', 'Volk 4 (syn)']), JSON.stringify(namen));
+    await seite.click('.segmente button:has-text("Stand")');
+    await seite.waitForSelector('.standreihe', { timeout: 5000 });
+    pruefe('Dashboard: Ansicht Stand, ein Platz mit Beutenbild je Volk', await seite.locator('.standplatz svg.beute').count() === 3);
     await seite.click('.segmente button:has-text("Kacheln")');
+    const farben = await seite.$$eval('.volkkachel:has-text("Volk 1 (syn)") svg.beute rect', (r) => r.map((x) => [x.getAttribute('class'), getComputedStyle(x).fill]));
+    pruefe('Dashboard: Zargen in Reihenfolge und Farbe der Datenbank', JSON.stringify(farben) === JSON.stringify([['honig', 'rgb(39, 130, 14)'], ['honig', 'rgb(234, 212, 158)'],
+      ['gitter', 'rgb(158, 158, 158)'], ['brut', 'rgb(39, 130, 14)']]), JSON.stringify(farben));
+
+    // Beute gestalten (Vorbild BEEP): Zarge dazu, färben, ziehen, speichern, verwerfen; Verlauf und Maßnahme
+    schritt = 'Beute gestalten';
+    await seite.click('.volkkachel:has-text("Volk 4 (syn)") a:has-text("Beute")');
+    await seite.waitForSelector('.buehne svg.beute', { timeout: 10000 });
+    const reihe = () => seite.$$eval('.zargenliste .zargenname', (e) => e.map((x) => x.textContent.trim()).join(','));
+    pruefe('Beute: Ausgangsaufbau, Speichern gesperrt', await reihe() === 'Brutzarge' && await seite.isDisabled('.aufbau button.haupt'), await reihe());
+    for (const a of ['Honigzarge', 'Absperrgitter', 'Futterzarge']) await seite.click(`.vorrat button:has-text("${a}")`);
+    pruefe('Beute: Zargen am richtigen Platz, zweite Futterzarge gesperrt', await reihe() === 'Futterzarge,Honigzarge,Absperrgitter,Brutzarge'
+           && await seite.isDisabled('.vorrat button:has-text("Futterzarge")'), await reihe());
+    await seite.click('.zargenliste li:nth-child(2) .zargenname');
+    await seite.click('.zargenfarbe .farbfeld[aria-label="Rot"]');
+    const mitte = async (n) => { const b = await seite.locator(`.buehne [data-zarge="${n}"]`).boundingBox(); return [b.x + b.width / 3, b.y + b.height / 2]; };
+    const [hx, hy] = await mitte(1), [, by] = await mitte(3);
+    await seite.mouse.move(hx, hy); await seite.mouse.down(); await seite.mouse.move(hx, (hy + by) / 2, { steps: 5 }); await seite.mouse.move(hx, by + 8, { steps: 5 }); await seite.mouse.up();
+    pruefe('Beute: Zarge mit der Maus gezogen', await reihe() === 'Futterzarge,Absperrgitter,Brutzarge,Honigzarge', await reihe());
+    await seite.click('button[aria-label="Honigzarge nach oben"]'); await seite.click('button[aria-label="Honigzarge nach oben"]');
+    pruefe('Beute: mit Pfeilen umgestellt, Farbe wandert mit', await reihe() === 'Futterzarge,Honigzarge,Absperrgitter,Brutzarge'
+           && await seite.$eval('.buehne [data-zarge="1"] rect.honig', (r) => getComputedStyle(r).fill) === 'rgb(216, 13, 13)', await reihe());
+    await seite.click('.aufbau button:has-text("Verwerfen")');
+    pruefe('Beute: Verwerfen stellt den gespeicherten Aufbau her', await reihe() === 'Brutzarge');
+    await seite.click('.vorrat button:has-text("Honigzarge")');
+    await seite.click('.farbwahl[aria-label="Farbe der Beute"] .farbfeld[aria-label="Blau"]');
+    await seite.fill('input[aria-label="Zeitpunkt des Umbaus"]', '2026-10-30T10:00');
+    await seite.click('.aufbau button.haupt');
+    await seite.waitForSelector('.aufbau .ok', { timeout: 10000 });
+    pruefe('Beute: Umbau gespeichert, Verlauf mit drei Ständen, frühere Beute endet beim Umsetzen', (await seite.innerText('.aufbau .ok')).includes('Stockkarte') && await seite.locator('.verlauf li').count() === 3
+           && /bis 20\.10\.2026[\s\S]*Beute 4/.test(await seite.innerText('.verlauf li:last-child')) && await seite.isDisabled('.aufbau button.haupt'), await seite.innerText('.verlauf'));
+    const v4 = dash.flatMap((s) => s.voelker).find((v) => v.name === 'Volk 4 (syn)').id;
+    const e4 = await api(`voelker/${v4}/ereignisse?von=2026-10-30T00:00:00Z&bis=2026-10-31T00:00:00Z`);
+    pruefe('Beute: Umbau als Maßnahme zur gewählten Ortszeit', e4.massnahmen.length === 1 && e4.massnahmen[0].art === 'zarge_auf' && e4.massnahmen[0].von.startsWith('2026-10-30T09:00'), JSON.stringify(e4.massnahmen));
+    await seite.click('button[aria-label="Honigzarge entfernen"]');
+    await seite.check('input[value="berichtigen"]');
+    await seite.click('.aufbau button.haupt');
+    await seite.waitForSelector('.aufbau .ok:has-text("Gespeichert.")', { timeout: 10000 });
+    const nach = await api(`voelker/${v4}/ereignisse?von=2026-10-30T00:00:00Z&bis=2026-12-31T00:00:00Z`);
+    pruefe('Beute: Berichtigen ohne neuen Eintrag und ohne neuen Stand', nach.massnahmen.length === 1 && await seite.locator('.verlauf li').count() === 3 && await reihe() === 'Brutzarge');
+    await seite.fill('.aufbau .feld:has-text("Bezeichnung") input', 'Test Fehler');
+    await seite.route('**/api/verwaltung/beuten/*/aufbau', (r) => r.fulfill({ status: 409, json: { detail: 'Testkonflikt' } }));
+    await seite.click('.aufbau button.haupt');
+    await seite.waitForSelector('.aufbau .fehler', { timeout: 10000 });
+    pruefe('Beute: Fehler des Servers sichtbar, Eingabe bleibt', (await seite.innerText('.aufbau .fehler')).includes('Testkonflikt') && await seite.inputValue('.aufbau .feld:has-text("Bezeichnung") input') === 'Test Fehler');
+    await seite.unrouteAll();
+    await seite.setViewportSize({ width: 360, height: 740 });
+    const breiten = [];
+    for (const h of [`#/volk/${v4}/beute`, '#/?zeit=2026-10-16T08:00:00Z']) { await oeffnen(h); breiten.push(await seite.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)); }
+    pruefe('Handy 360 px: Beute gestalten und Bienenstand ohne seitliches Schieben', breiten.every((b) => b <= 0), JSON.stringify(breiten));
+    await seite.setViewportSize({ width: 1200, height: 900 });
 
     // Umwelt nach Konzept: je Thema ein Diagramm, Windrose, Regen je Stunde aus dem Zähler, keine Gerätespannung
     const stand = dash.find((x) => x.name === 'Hauptstand (synthetisch)').id;

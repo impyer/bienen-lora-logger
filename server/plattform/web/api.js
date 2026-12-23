@@ -11,7 +11,7 @@ function fehlerText(detail) {
 }
 
 // Stand der Schnittstelle, den diese Oberfläche erwartet (api/app.py API_STAND); siehe standPruefen()
-export const API_STAND = 5;
+export const API_STAND = 6;
 
 // Sitzung abgelaufen: Die Oberfläche fragt das Passwort über der Seite ab (anmeldungAnfordernSetzen) und wiederholt
 // die Anfrage einmal; Eingaben auf der Seite bleiben so erhalten (PLT26-15)

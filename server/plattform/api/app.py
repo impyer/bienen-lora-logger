@@ -26,7 +26,7 @@ from .verdichtung import MAX_ZEITRAUM, raster
 WEB = Path(__file__).resolve().parent.parent / "web"
 # Stand der Schnittstelle; web/api.js führt denselben Wert. Bei neuen oder geänderten Endpunkten in beiden Dateien
 # erhöhen: Die Oberfläche meldet dann einen Server, der noch mit altem Code läuft (PLT26-17).
-API_STAND = 5
+API_STAND = 6
 VORGABEN = {"dsn": "", "dsn_schreiben": "", "passwort_hash": "", "sitzungsschluessel": "", "cookie_sicher": True,
             "sitzung_tage": 90, "protokolle": {}}
 CSP = ("default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
@@ -150,6 +150,12 @@ def erstellen(konfig=None, verbinden=None, verbinden_schreiben=None):
                     pg.ForeignKeyViolation: "Verweis auf ein unbekanntes Objekt",
                     pg.CheckViolation: "Angabe verletzt eine Regel der Datenbank"}.get(type(e), "Widerspruch zu den gespeicherten Daten")
             return JSONResponse({"detail": text}, status_code=409)
+
+        @app.exception_handler(pg.UndefinedTable)
+        @app.exception_handler(pg.UndefinedColumn)
+        async def schema_alt(request, e):
+            return JSONResponse({"detail": "Die Datenbank ist älter als das Programm. Bitte die Migrationen unter "
+                                           "server/datenbank/migrationen einspielen."}, status_code=503)
     except ImportError:          # Hosttests ohne Treiber
         pass
 

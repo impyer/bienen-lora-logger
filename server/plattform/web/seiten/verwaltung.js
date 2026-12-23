@@ -56,10 +56,7 @@ export default defineComponent({
             <td>{{ v.beute || '–' }} <small class="klein" v-if="v.beute">{{ v.beutentyp }} · {{ v.brutzargen ?? '?' }} Brut, {{ v.honigzargen ?? '?' }} Honig</small></td>
             <td>
               <details v-if="!v.aufgeloest_am"><summary>ändern</summary>
-                <form class="zeile" @submit.prevent="los('verwaltung/beuten/' + v.beute_id + '/konfiguration', { zeit: zeit(), brutzargen: f(v, 'brut', v.brutzargen), honigzargen: f(v, 'honig', v.honigzargen) })">
-                  Zargen: <input type="number" min="0" max="9" v-model.number="feld(v, 'brut', v.brutzargen).wert" aria-label="Brutzargen"> Brut
-                  <input type="number" min="0" max="9" v-model.number="feld(v, 'honig', v.honigzargen).wert" aria-label="Honigzargen"> Honig
-                  <button type="submit">Zargen speichern</button></form>
+                <p class="zeile" v-if="v.beute_id"><a :href="'#/volk/' + v.id + '/beute'" class="knopf">Beute gestalten</a> <span class="klein">Zargen, Farben, Format</span></p>
                 <form class="zeile" @submit.prevent="los('verwaltung/beuten/' + v.beute_id + '/aufstellen', { zeit: zeit(), stand_id: +f(v, 'stand', v.stand_id), platz: f(v, 'platz', v.platz) })">
                   Stand: <select v-model="feld(v, 'stand', v.stand_id).wert" aria-label="Stand"><option v-for="s in d.staende" :value="s.id">{{ s.name }}</option></select>
                   Platz <input type="number" min="0" v-model.number="feld(v, 'platz', v.platz).wert" aria-label="Platz">

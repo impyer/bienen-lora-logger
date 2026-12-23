@@ -8,6 +8,7 @@ from typing import List, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
+from . import beute
 from . import stammdaten as sd
 
 ZONEN = Literal["brutnest", "deckel", "aussen", "waage", "flugloch", "boden", "luft_stand", "elektronik", "funk"]
@@ -25,6 +26,9 @@ class Zeitpunkt(BaseModel):
         return v.astimezone(timezone.utc) if v is not None else v
 
 
+FARBE = r"^(#[0-9a-fA-F]{6})?$"
+
+
 class Text(BaseModel):
     name: str = Field(min_length=1, max_length=80)
 
@@ -40,6 +44,27 @@ class BeuteDaten(BaseModel):
     brutzargen: Optional[int] = Field(default=None, ge=0, le=9)
     honigzargen: Optional[int] = Field(default=None, ge=0, le=9)
     rahmen: Optional[int] = Field(default=None, ge=0, le=99)
+    farbe: Optional[str] = Field(default=None, pattern=FARBE)
+
+
+class Zarge(BaseModel):
+    art: Literal["brut", "honig", "futter", "gitter"]
+    farbe: Optional[str] = Field(default=None, pattern=FARBE)
+
+
+class Aufbau(Zeitpunkt):
+    zeit: datetime
+    berichtigen: bool = False                   # True: Angabe war falsch, kein Umbau
+    bezeichnung: str = Field(min_length=1, max_length=80)
+    beutentyp: Optional[str] = Field(default=None, max_length=80)
+    farbe: Optional[str] = Field(default=None, pattern=FARBE)
+    rahmen: Optional[int] = Field(default=None, ge=1, le=40)
+    zarge_breite_cm: Optional[float] = Field(default=None, gt=0, le=300)
+    zarge_tiefe_cm: Optional[float] = Field(default=None, gt=0, le=300)
+    zarge_hoehe_cm: Optional[float] = Field(default=None, gt=0, le=300)
+    raehmchen_breite_cm: Optional[float] = Field(default=None, gt=0, le=300)
+    raehmchen_hoehe_cm: Optional[float] = Field(default=None, gt=0, le=300)
+    zargen: list[Zarge] = Field(min_length=1, max_length=beute.MAX_ZARGEN)      # von oben nach unten
 
 
 class VolkNeu(Zeitpunkt, Text):
@@ -185,6 +210,15 @@ def router(lesen, schreiben, nachtragen=None):
     def konfiguration(beute_id: int, d: Konfiguration, cur=Depends(schreiben, scope="function")):
         sd.beute_konfigurieren(cur, beute_id, d.zeit, d.brutzargen, d.honigzargen, d.rahmen, d.notiz)
         return {"id": beute_id}
+
+    @r.get("/voelker/{volk_id}/beute")
+    def aufbau_lesen(volk_id: int, zeit: Optional[str] = None, cur=Depends(lesen)):
+        t = datetime.fromisoformat(zeit).astimezone(timezone.utc) if zeit else datetime.now(timezone.utc)
+        return beute.aufbau_von_volk(cur, volk_id, t)
+
+    @r.put("/beuten/{beute_id}/aufbau")
+    def aufbau_speichern(beute_id: int, d: Aufbau, cur=Depends(schreiben, scope="function")):
+        return beute.aufbau_speichern(cur, beute_id, d.zeit, d.model_dump())
 
     @r.post("/geraete")
     def geraet_neu(d: GeraetDaten, cur=Depends(schreiben, scope="function")):

@@ -16,7 +16,7 @@ import { Diagramm, Zeitraum, Zustand, zeitraumParameter } from './komponenten.js
 export const AnalyseReiter = defineComponent({
   props: { aktiv: String, route: Object },
   template: `
-    <nav class="reiter" aria-label="Art der Analyse">
+    <nav class="reiter analysereiter" aria-label="Art der Analyse">
       <a :href="ziel('')" :class="{ aktiv: aktiv === 'werte' }" :aria-current="aktiv === 'werte' ? 'page' : null">Messwerte auswerten</a>
       <a :href="ziel('gewicht')" :class="{ aktiv: aktiv === 'gewicht' }" :aria-current="aktiv === 'gewicht' ? 'page' : null">Gewichtsvergleich</a>
     </nav>`,

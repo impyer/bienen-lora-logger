@@ -48,7 +48,13 @@ CREATE TABLE beute (
   bezeichnung text NOT NULL,
   beutentyp   text,                             -- z. B. 'Segeberger 1,5', 'Einraumbeute DNM'
   rahmenmass  text,
-  notiz       text
+  notiz       text,
+  farbe       text CHECK (farbe ~ '^#[0-9a-f]{6}$'),   -- gilt für Zargen ohne eigene Farbe
+  zarge_breite_cm     numeric(5,1) CHECK (zarge_breite_cm > 0),      -- Außenmaße einer Brutzarge
+  zarge_tiefe_cm      numeric(5,1) CHECK (zarge_tiefe_cm > 0),
+  zarge_hoehe_cm      numeric(5,1) CHECK (zarge_hoehe_cm > 0),
+  raehmchen_breite_cm numeric(5,1) CHECK (raehmchen_breite_cm > 0),
+  raehmchen_hoehe_cm  numeric(5,1) CHECK (raehmchen_hoehe_cm > 0)
 );
 
 CREATE TABLE beute_konfiguration (
@@ -57,9 +63,20 @@ CREATE TABLE beute_konfiguration (
   gueltig     zeitraum NOT NULL,
   brutzargen  smallint CHECK (brutzargen >= 0),
   honigzargen smallint CHECK (honigzargen >= 0),
-  rahmen      smallint CHECK (rahmen >= 0),
+  rahmen      smallint CHECK (rahmen >= 0),     -- Rähmchen je Zarge
   notiz       text,
   EXCLUDE USING gist (beute_id WITH =, gueltig WITH &&)
+);
+
+-- Aufbau einer Konfiguration wie in BEEP: Zargen und Absperrgitter von unten (position 1) nach oben.
+-- Ohne Zeilen hier gelten die Anzahlen brutzargen/honigzargen (Honig über Brut).
+CREATE TABLE beute_zarge (
+  id               serial PRIMARY KEY,
+  konfiguration_id int NOT NULL REFERENCES beute_konfiguration ON DELETE CASCADE,
+  position         smallint NOT NULL CHECK (position >= 1),
+  art              text NOT NULL CHECK (art IN ('brut','honig','futter','gitter')),
+  farbe            text CHECK (farbe ~ '^#[0-9a-f]{6}$'),
+  UNIQUE (konfiguration_id, position)
 );
 
 -- Beute = Volk: zu jedem Zeitpunkt 1:1 (bestätigt 15.10.2026)

@@ -1,5 +1,16 @@
 # Änderungen
 
+## 2026-12-23 – Beute gestalten und Bienenstand nach dem Vorbild von BEEP
+
+- **Beute gestalten** (`#/volk/<id>/beute`): Honigzarge, Brutzarge, Futterzarge und Absperrgitter hinzufügen, mit Maus oder Finger ziehen, einzeln färben, entfernen; dazu Farbe der Beute, Typ, Rähmchen je Zarge und Maße.
+  - Umbau gilt ab einem Zeitpunkt und steht als Maßnahme in der Stockkarte (`zarge_auf`, `zarge_ab`, `sonstiges`), damit der Gewichtssprung als Eingriff zählt (L8). „Nur berichtigen“ und reine Farbänderungen legen keinen Eintrag an.
+  - Verlauf der bisherigen Aufbauten, auch früherer Beuten des Volks.
+- **Bienenstand:** neue Ansicht „Stand“ (alle Beuten nebeneinander), größere Beutenbilder mit echten Farben in Kacheln, Liste und Volk-Cockpit; jeder Stand als Karte; Handlungsbedarf fasst gleiche Einträge zusammen, Rot zuerst.
+- **Datenbank – Migration nötig:** `server/datenbank/migrationen/2026-12-23-beutenaufbau.sql` (neue Tabelle `beute_zarge`, Farbe und Maße an `beute`; löscht nichts, mehrfach ausführbar). Ohne sie meldet die Oberfläche verständlich, dass die Migration fehlt. `API_STAND` 6.
+- **BEEP-Import:** übernimmt die Farbe; Rähmchen zählen je Zarge (BEEP exportiert die Summe, 22 bei zwei Zargen). Die Migration berichtigt schon importierte Werte.
+- Proportionen und Farbpalette nach `beepnl/beep-vue-app` (MIT), Quellenangabe in `web/beute.js`; Symbole und Code sind eigene.
+- Tests lokal (T1/T2): Verwaltung 17/17, Diagrammlogik 38/38, Browsertest 9/9, 19/19, 82/82, BEEP-Import 25/25, Plattform 41/41; Migration auf dem alten Schema mit eingeschränkten Rollen. Änderungsklasse D2. Kein Betrieb auf der ThinkStation.
+
 ## 2026-12-23 – Analysen: Messwerte frei wählen und überlagern
 
 - **Neue Seite „Messwerte auswerten“** (Anforderungen §6, Konzept §6 „Kurven frei wählbar“):

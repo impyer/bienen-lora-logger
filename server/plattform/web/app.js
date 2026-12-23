@@ -3,6 +3,7 @@
 // Oberfläche der Bienen-Plattform (Phase B lesend, Phase C Stammdaten und Stockkarte). Hash-Router ohne Build-Schritt:
 //   #/                      Übersicht (?zeit= Bezugszeitpunkt, ISO)
 //   #/volk/<id>             Volk-Cockpit (?tage=14&bis=ISO)
+//   #/volk/<id>/beute       Beute gestalten: Zargen, Farben, Format (Vorbild BEEP)
 //   #/stand/<id>/umwelt     Umwelt eines Stands
 //   #/datenquellen          unbenannte Felder, Zuordnungen, Import
 //   #/verwaltung            Stammdaten pflegen: Stände, Völker, Beuten, Geräte, Kanäle (Phase C, Teil 1)
@@ -14,6 +15,7 @@ import { NichtAngemeldet, anmeldungAnfordernSetzen, csrfSetzen, holen, senden, s
 import Anmelden from './seiten/anmelden.js';
 import Datenquellen from './seiten/datenquellen.js';
 import Analysen from './seiten/analysen.js';
+import Aufbau from './seiten/aufbau.js';
 import Auswerten from './seiten/auswerten.js';
 import Uebersicht from './seiten/uebersicht.js';
 import Stockkarte from './seiten/stockkarte.js';
@@ -32,7 +34,7 @@ const NAVIGATION = [['/', 'Bienenstand'], ['/analysen', 'Analysen & Vergleich'],
 window.addEventListener('hashchange', () => Object.assign(route, routeLesen()));
 
 const Wurzel = defineComponent({
-  components: { Analysen, Anmelden, Auswerten, Datenquellen, Stockkarte, Uebersicht, Umwelt, Verwaltung, Volk },
+  components: { Analysen, Anmelden, Aufbau, Auswerten, Datenquellen, Stockkarte, Uebersicht, Umwelt, Verwaltung, Volk },
   data: () => ({ route, angemeldet: null, navigation: NAVIGATION, standHinweis: null, wartende: [] }),
   template: `
     <header class="kopf">
@@ -61,6 +63,7 @@ const Wurzel = defineComponent({
       const p = this.route.pfad;
       let m;
       if ((m = p.match(/^\/volk\/(\d+)$/))) return { komponente: 'Volk', props: { id: Number(m[1]) } };
+      if ((m = p.match(/^\/volk\/(\d+)\/beute$/))) return { komponente: 'Aufbau', props: { id: Number(m[1]) } };
       if ((m = p.match(/^\/stand\/(\d+)\/umwelt$/))) return { komponente: 'Umwelt', props: { id: Number(m[1]) } };
       if (p === '/datenquellen') return { komponente: 'Datenquellen', props: {} };
       if (p === '/verwaltung') return { komponente: 'Verwaltung', props: {} };

@@ -6,6 +6,7 @@ Jede Funktion bekommt einen Cursor mit dict_row in einer READ-ONLY-Transaktion (
 Python-Werte. Kennwerte (Tagesbilanz, Varroa pro Tag) kommen aus den Sichten des Schemas, nicht aus Python,
 damit API, Auswertung und Wochenbericht dieselbe Berechnung zeigen (berechnung@version).
 """
+from .beute import SPALTEN as BEUTE_SPALTEN, zargen_ergaenzen
 from .katalog import ist_steuerfeld
 from .stockkarte import durchsicht_werte
 from .verdichtung import aggregat, mit_luecken
@@ -74,11 +75,11 @@ def staende(cur, zeit):
                        WHERE volk_id = ANY(%(ids)s) AND zeit <= %(t)s GROUP BY volk_id""", {"ids": ids, "t": zeit})
         durchsicht = {r["volk_id"]: r["zeit"] for r in cur.fetchall()}
         # Beute mit Konfiguration, Königin, Messquelle, letzte Varroa-Zählung, offene Aufgaben (Dashboard, Design v0.3)
-        cur.execute("""SELECT b.volk_id, be.beutentyp, be.bezeichnung, k.brutzargen, k.honigzargen, k.rahmen
+        cur.execute(f"""SELECT b.volk_id, {BEUTE_SPALTEN}
                        FROM belegung b JOIN beute be ON be.id = b.beute_id
                        LEFT JOIN beute_konfiguration k ON k.beute_id = be.id AND k.gueltig @> %(t)s
                        WHERE b.volk_id = ANY(%(ids)s) AND b.gueltig @> %(t)s""", {"ids": ids, "t": zeit})
-        beute = {r["volk_id"]: r for r in cur.fetchall()}
+        beute = {r["volk_id"]: r for r in zargen_ergaenzen(cur, cur.fetchall())}
         cur.execute("""SELECT kv.volk_id, k.farbe, k.jahrgang FROM koenigin_volk kv JOIN koenigin k ON k.id = kv.koenigin_id
                        WHERE kv.volk_id = ANY(%(ids)s) AND kv.gueltig @> %(t)s""", {"ids": ids, "t": zeit})
         koenigin = {r["volk_id"]: r for r in cur.fetchall()}
@@ -164,11 +165,12 @@ def volk(cur, volk_id, zeit):
     p = {"v": volk_id, "t": zeit}
     cur.execute("""SELECT s.id, s.name FROM stand s WHERE s.id = stand_von_volk(%(v)s, %(t)s)""", p)
     v["stand"] = cur.fetchone()
-    cur.execute("""SELECT be.id, be.bezeichnung, be.beutentyp, k.brutzargen, k.honigzargen, k.rahmen
+    cur.execute(f"""SELECT {BEUTE_SPALTEN}
                    FROM belegung b JOIN beute be ON be.id = b.beute_id
                    LEFT JOIN beute_konfiguration k ON k.beute_id = be.id AND k.gueltig @> %(t)s
                    WHERE b.volk_id = %(v)s AND b.gueltig @> %(t)s""", p)
     v["beute"] = cur.fetchone()
+    zargen_ergaenzen(cur, [v["beute"]])
     cur.execute("""SELECT k.jahrgang, k.farbe, k.rasse, k.gezeichnet, k.geschnitten
                    FROM koenigin_volk kv JOIN koenigin k ON k.id = kv.koenigin_id
                    WHERE kv.volk_id = %(v)s AND kv.gueltig @> %(t)s""", p)

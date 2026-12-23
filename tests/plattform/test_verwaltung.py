@@ -246,6 +246,111 @@ def _():
     assert "Historie" in post(f"beuten/{b}/konfiguration", {"zeit": "2026-10-05T09:00:00Z", "brutzargen": 2}, 409)["detail"]
 
 
+def put(pfad, daten, soll=200):
+    return post(pfad, daten, soll, "put")
+
+
+@test("Beute gestalten: Umbau mit Maßnahme und Verlauf, Farbe ohne Historie, Berichtigen, Regeln (wie BEEP)", db=True)
+def _():
+    s = post("staende", {"name": "Stand Aufbau"})["id"]
+    v = post("voelker", {"zeit": "2026-09-01T08:00:00Z", "name": "Volk Aufbau", "stand_id": s,
+                         "beute": {"bezeichnung": "B-Aufbau", "brutzargen": 2, "honigzargen": 1, "farbe": "#ABCDEF"}})
+    b, volk = v["beute_id"], v["id"]
+
+    def lesen(zeit="2026-12-01T00:00:00Z"):
+        return cl().get(f"/api/verwaltung/voelker/{volk}/beute", params={"zeit": zeit}).json()
+
+    def massnahmen():
+        e = cl().get(f"/api/voelker/{volk}/ereignisse", params={"von": "2026-09-01T00:00:00Z", "bis": "2026-12-01T00:00:00Z"}).json()
+        return [(m["art"], m["notiz"], m["von"][:16]) for m in e["massnahmen"]]
+
+    def arten(d):
+        return [z["art"] for z in d["zargen"]]
+
+    # nur Anzahlen bekannt: Honig über Brut, ohne eigene Farbe
+    a = lesen()
+    assert arten(a["beute"]) == ["honig", "brut", "brut"] and a["beute"]["farbe"] == "#abcdef" and len(a["verlauf"]) == 1, a
+    grund = {"bezeichnung": "B-Aufbau", "beutentyp": "Segeberger 1,5", "farbe": "#094DA0", "rahmen": 11, "zarge_hoehe_cm": 33.8, "raehmchen_breite_cm": 37}
+    z = [{"art": "honig", "farbe": "#EAD49E"}, {"art": "brut"}, {"art": "brut", "farbe": ""}]
+    # Rähmchen berichtigt und Farben gesetzt: keine neue Konfiguration, keine Maßnahme
+    r = put(f"beuten/{b}/aufbau", {**grund, "zeit": "2026-09-05T08:00:00Z", "berichtigen": True, "zargen": z})
+    assert r == {"art": "berichtigt", "massnahme_id": None}, r
+    a = lesen("2026-09-02T00:00:00Z")
+    assert a["beute"]["zargen"] == [{"art": "honig", "farbe": "#ead49e"}, {"art": "brut", "farbe": None}, {"art": "brut", "farbe": None}], a
+    assert (a["beute"]["farbe"], a["beute"]["rahmen"], a["beute"]["zarge_hoehe_cm"], a["beute"]["zarge_breite_cm"]) == ("#094da0", 11, 33.8, None)
+    assert massnahmen() == [] and len(lesen()["verlauf"]) == 1
+    # Umbau: Gitter und zweite Honigzarge ab Zeitpunkt, davor bleibt der alte Aufbau
+    z2 = [{"art": "honig"}, z[0], {"art": "gitter"}, *z[1:]]
+    r = put(f"beuten/{b}/aufbau", {**grund, "zeit": "2026-09-10T08:00:00Z", "zargen": z2})
+    assert r["art"] == "umbau" and r["massnahme_id"]
+    assert massnahmen() == [("zarge_auf", "Beute: 1 Honigzarge aufgesetzt, 1 Absperrgitter aufgesetzt", "2026-09-10T08:00")], massnahmen()
+    assert arten(lesen("2026-09-10T07:59:00Z")["beute"]) == ["honig", "brut", "brut"]
+    assert arten(lesen("2026-09-10T08:00:00Z")["beute"]) == ["honig", "honig", "gitter", "brut", "brut"]
+    # nur eine Farbe geändert: an Ort und Stelle, kein zweiter Eintrag
+    z2[1] = {"art": "honig", "farbe": "#d80d0d"}
+    assert put(f"beuten/{b}/aufbau", {**grund, "zeit": "2026-09-11T08:00:00Z", "zargen": z2})["art"] == "berichtigt"
+    assert len(lesen()["verlauf"]) == 2 and len(massnahmen()) == 1 and lesen()["beute"]["zargen"][1]["farbe"] == "#d80d0d"
+    # abnehmen, umstellen, Rähmchenzahl
+    put(f"beuten/{b}/aufbau", {**grund, "zeit": "2026-09-12T08:00:00Z", "zargen": [{"art": "brut"}]})
+    assert massnahmen()[-1][:2] == ("zarge_ab", "Beute: 2 Honigzargen abgenommen, 1 Absperrgitter abgenommen, 1 Brutzarge abgenommen"), massnahmen()[-1]
+    put(f"beuten/{b}/aufbau", {**grund, "rahmen": 10, "zeit": "2026-09-13T08:00:00Z", "zargen": [{"art": "gitter"}, {"art": "brut"}]})
+    assert massnahmen()[-1][:2] == ("sonstiges", "Beute: 1 Absperrgitter aufgesetzt, 10 Rähmchen je Zarge"), massnahmen()[-1]
+    put(f"beuten/{b}/aufbau", {**grund, "rahmen": 10, "zeit": "2026-09-14T08:00:00Z", "zargen": [{"art": "brut"}, {"art": "gitter"}]})
+    assert massnahmen()[-1][:2] == ("sonstiges", "Beute: Zargen umgestellt")
+    # Bienenstand und Volk zeigen denselben Aufbau
+    for d in (cl().get(f"/api/voelker/{volk}").json()["beute"],
+              next(x for st in cl().get("/api/staende").json() for x in st["voelker"] if x["id"] == volk)["beute"]):
+        assert arten(d) == ["brut", "gitter"] and d["farbe"] == "#094da0" and d["brutzargen"] == 1 and d["honigzargen"] == 0, d
+    # abgelehnt, und zwar ohne Teiländerung
+    vorher, n = lesen(), len(massnahmen())
+    for zargen, soll in (([{"art": "gitter"}], 409), ([{"art": "brut"}, {"art": "futter"}], 409), ([{"art": "futter"}, {"art": "futter"}, {"art": "brut"}], 409),
+                         ([], 422), ([{"art": "dach"}], 422), ([{"art": "brut", "farbe": "rot"}], 422), ([{"art": "brut"}] * 13, 422)):
+        put(f"beuten/{b}/aufbau", {**grund, "farbe": "#ffe900", "zeit": "2026-09-20T08:00:00Z", "zargen": zargen}, soll)
+    assert "Historie" in put(f"beuten/{b}/aufbau", {**grund, "farbe": "#ffe900", "zeit": "2026-09-02T08:00:00Z", "zargen": [{"art": "honig"}, {"art": "brut"}]}, 409)["detail"]
+    put(f"beuten/{b}/aufbau", {**grund, "zarge_hoehe_cm": -1, "zeit": "2026-09-20T08:00:00Z", "zargen": z}, 422)
+    put(f"beuten/{b}/aufbau", {**grund, "zeit": "2026-09-20T08:00:00", "zargen": z}, 422)          # ohne Zeitzone
+    assert "Zukunft" in put(f"beuten/{b}/aufbau", {**grund, "farbe": "#ffe900", "zeit": "2099-01-01T00:00:00Z", "zargen": z}, 409)["detail"]
+    put("beuten/99999/aufbau", {**grund, "zeit": "2026-09-20T08:00:00Z", "zargen": z}, 404)
+    assert lesen() == vorher and len(massnahmen()) == n
+    r = cl().put(f"/api/verwaltung/beuten/{b}/aufbau", json={**grund, "zeit": "2026-09-20T08:00:00Z", "zargen": z})
+    assert r.status_code == 403, "ohne CSRF-Token"
+    assert cl().get("/api/verwaltung/voelker/99999/beute").status_code == 404
+
+
+@test("Migration Beutenaufbau: alter Stand wird zum neuen Schema, Daten bleiben, zweiter Lauf ändert nichts", db=True)
+def _():
+    import psycopg
+    mig = (WURZEL / "server" / "datenbank" / "migrationen" / "2026-12-23-beutenaufbau.sql").read_text(encoding="utf-8")
+
+    def aufbau(con):
+        return con.execute("""SELECT column_name, data_type, numeric_precision, numeric_scale, is_nullable FROM information_schema.columns
+                              WHERE table_schema = 'bienen' AND table_name IN ('beute', 'beute_zarge') ORDER BY table_name, column_name""").fetchall(), \
+            con.execute("""SELECT conrelid::regclass::text, contype, pg_get_constraintdef(oid) FROM pg_constraint
+                           WHERE conrelid IN ('bienen.beute'::regclass, 'bienen.beute_zarge'::regclass) ORDER BY 1, 2, 3""").fetchall()
+    with psycopg.connect(DSN, autocommit=True) as con:
+        con.execute("SET search_path = bienen, public")
+        soll = aufbau(con)
+        beuten = con.execute("SELECT id, bezeichnung FROM beute ORDER BY id").fetchall()
+        # alten Stand herstellen: Tabelle und Spalten von 2026-10 fehlen, BEEP-Import mit Rähmchen über alle Zargen
+        con.execute("DROP TABLE beute_zarge")
+        for s in ("farbe", "zarge_breite_cm", "zarge_tiefe_cm", "zarge_hoehe_cm", "raehmchen_breite_cm", "raehmchen_hoehe_cm"):
+            con.execute(f"ALTER TABLE beute DROP COLUMN {s}")
+        k, volk = con.execute("""SELECT k.id, b.volk_id FROM beute_konfiguration k JOIN belegung b ON b.beute_id = k.beute_id
+                                 WHERE upper_inf(b.gueltig) AND upper_inf(k.gueltig) ORDER BY k.id LIMIT 1""").fetchone()
+        con.execute("UPDATE beute_konfiguration SET rahmen = NULL")
+        con.execute("UPDATE beute_konfiguration SET brutzargen = 2, honigzargen = 0, rahmen = 22 WHERE id = %s", (k,))
+        con.execute("INSERT INTO extern_ref VALUES ('beep', 'hive', 'mig-test', 'volk', %s)", (volk,))
+        # altes Schema: verständliche Meldung statt „Internal Server Error“
+        r = cl().get("/api/staende")
+        assert r.status_code == 503 and "Migrationen" in r.json()["detail"], (r.status_code, r.text[:200])
+        for _ in range(2):
+            con.execute(mig)
+            assert aufbau(con) == soll
+            assert con.execute("SELECT rahmen FROM beute_konfiguration WHERE id = %s", (k,)).fetchone() == (11,)
+        assert con.execute("SELECT id, bezeichnung FROM beute ORDER BY id").fetchall() == beuten
+        assert cl().get("/api/staende").status_code == 200
+
+
 @test("Konflikte: zweite Waage am selben Volk, belegte Beute – 409 ohne Teiländerung", db=True)
 def _():
     g2 = post("geraete", {"name": "beelogger-02", "art": "stockwaage"})["id"]

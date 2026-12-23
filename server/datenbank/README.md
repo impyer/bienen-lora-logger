@@ -6,6 +6,7 @@ Schema 0.4 der Bienen-Plattform nach [`docs/architektur/konzept-plattform-v02.md
 
 | Datei | Zweck |
 |---|---|
+| `migrationen/` | Ändert eine **bestehende** Datenbank ohne Datenverlust; nach Datum ausführen, jede mehrfach ausführbar: `sudo -u bienen psql -v ON_ERROR_STOP=1 -d bienen -f …` |
 | `schema.sql` | Legt das Schema `bienen` neu an. **Löscht ein vorhandenes Schema `bienen` samt Daten** (`DROP SCHEMA … CASCADE`), deshalb nur auf einer leeren Datenbank verwenden |
 | `importer.py` | Liest die Rohprotokolle der beiden Eingänge (`bienen_log/`, `umwelt_log/`; Altbestand `lora_log/`, `wetter_log/`) in die Datenbank, siehe unten |
 | `../../tests/datenbank/test_importer.py` | 4 Hosttests ohne Datenbank, 9 Datenbankfälle (Grundfall, fehlerhafte Einzelzeilen, K-06, K-09, R-4, R-5 Doppelimport, Zeitqualität, Kanalzeitraum, halbe Zeile) |
@@ -15,7 +16,7 @@ Schema 0.4 der Bienen-Plattform nach [`docs/architektur/konzept-plattform-v02.md
 
 | Modul | Tabellen |
 |---|---|
-| A – Stammdaten | `stand`, `volk`, `beute`, `beute_konfiguration`, `belegung`, `aufstellung`, `volk_ereignis`, `volk_ereignis_teil`, `koenigin`, `koenigin_volk`, `extern_ref` |
+| A – Stammdaten | `stand`, `volk`, `beute`, `beute_konfiguration`, `beute_zarge`, `belegung`, `aufstellung`, `volk_ereignis`, `volk_ereignis_teil`, `koenigin`, `koenigin_volk`, `extern_ref` |
 | B – Stockkarte | `merkmal`, `checkliste`, `checkliste_version`, `checkliste_merkmal`, `durchsicht`, `durchsicht_wert`, `massnahme`, `varroa_messung`, `aufgabe`, `anhang` |
 | C – Messdaten | `messgroesse`, `geraet`, `geraet_zuordnung`, `messstelle`, `kanal`, `rohnachricht`, `messwert`, `quellfeld_ohne_kanal`, `import_position` |
 | Auswertung | `berechnung` (Versionen der Berechnungen) |

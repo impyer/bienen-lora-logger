@@ -96,5 +96,17 @@ export function veraltet(letzteMessung, bezugMs) {
   return !letzteMessung || bezugMs - Date.parse(letzteMessung) > VERALTET_MS;
 }
 
+// Handlungsbedarf zusammenfassen: gleiche Aufgabe an mehreren Völkern, alle Varroa- und alle Technikhinweise je eine
+// Zeile; Rot zuerst, sonst in der Reihenfolge des Auftretens. eintraege: [{art, stufe, volk, text?, zusatz?}]
+export function handlungsGruppen(eintraege) {
+  const g = new Map();
+  for (const e of eintraege) {
+    const k = [e.stufe, e.art, e.text || ''].join('|');
+    if (!g.has(k)) g.set(k, { schluessel: k, art: e.art, stufe: e.stufe, text: e.text || '', voelker: [] });
+    g.get(k).voelker.push({ id: e.volk.id, name: e.volk.name, zusatz: e.zusatz || '' });
+  }
+  return [...g.values()].sort((a, b) => (b.stufe === 'rot') - (a.stufe === 'rot'));
+}
+
 // Maßnahme ohne eigenes Ende (Zeitpunkt): Ende im Formular leer lassen
 export function istZeitpunkt(von, bis) { return !bis || Date.parse(bis) - Date.parse(von) <= MASSNAHME_ZEITPUNKT_MS; }

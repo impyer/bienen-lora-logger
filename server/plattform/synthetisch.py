@@ -281,6 +281,17 @@ def bereich(von, bis=None):
     return f"[{von.isoformat()},{bis.isoformat() if bis else ''})"
 
 
+def aufbau_schreiben(cur, beute_id, typ, farbe, rahmen, hoehe_cm, zargen):
+    """Beute und ihre einzige Konfiguration mit Zargen (von oben nach unten: (art, farbe)) füllen."""
+    arten = [a for a, _ in zargen]
+    cur.execute("UPDATE beute SET beutentyp = %s, farbe = %s, zarge_hoehe_cm = %s WHERE id = %s", (typ, farbe, hoehe_cm, beute_id))
+    cur.execute("UPDATE beute_konfiguration SET brutzargen = %s, honigzargen = %s, rahmen = %s WHERE beute_id = %s RETURNING id",
+                (arten.count("brut"), arten.count("honig"), rahmen, beute_id))
+    konf = cur.fetchone()[0]
+    cur.executemany("INSERT INTO beute_zarge(konfiguration_id, position, art, farbe) VALUES (%s, %s, %s, %s)",
+                    [(konf, i, a, f) for i, (a, f) in enumerate(reversed(zargen), start=1)])
+
+
 def stammdaten_schreiben(cur):
     """Testbestand. Rückgabe: Kennungen {'volk1': id, …, 'stand1': id, …} für die Tests."""
     def eins(sql, p=()):
@@ -301,6 +312,9 @@ def stammdaten_schreiben(cur):
                     (k[f"beute{i}"], bereich(beginn), 1 if i != 2 else 2))
         cur.execute("INSERT INTO aufstellung(beute_id,stand_id,gueltig,platz) VALUES (%s,%s,%s,%s)",
                     (k[f"beute{i}"], k[stand], bereich(beginn), platz))
+    # Aufbau wie in BEEP: Zargen von oben nach unten mit Art und Farbe (None = Farbe der Beute); Beute 5 siehe unten
+    aufbau_schreiben(cur, k["beute1"], "Segeberger 1,5", "#27820e", 11, 33.8, [("honig", None), ("honig", "#ead49e"), ("gitter", "#9e9e9e"), ("brut", None)])
+    aufbau_schreiben(cur, k["beute2"], "Segeberger 1,5", None, 11, 33.8, [("futter", "#e9eae1"), ("brut", None), ("brut", "#2dbde5")])
     # Volk 3 wird am 15.10. mit Volk 1 vereinigt: Belegung, Volk und Waagenzuordnung enden
     v = FAELLE["vereinigung"]
     for i in (1, 2, 4):
@@ -318,6 +332,8 @@ def stammdaten_schreiben(cur):
     cur.execute("UPDATE aufstellung SET gueltig = %s WHERE beute_id = %s", (bereich(beginn, u), k["beute4"]))
     cur.execute("INSERT INTO aufstellung(beute_id,stand_id,gueltig,platz) VALUES (%s,%s,%s,1)", (k["beute5"], k["stand2"], bereich(u)))
     cur.execute("INSERT INTO belegung(volk_id,beute_id,gueltig) VALUES (%s,%s,%s)", (k["volk4"], k["beute5"], bereich(u)))
+    cur.execute("INSERT INTO beute_konfiguration(beute_id,gueltig) VALUES (%s,%s)", (k["beute5"], bereich(u)))
+    aufbau_schreiben(cur, k["beute5"], "Einraumbeute DNM", "#754b1f", 28, 30, [("brut", None)])
     kgn = eins("INSERT INTO koenigin(jahrgang,farbe,rasse,gezeichnet) VALUES (2026,'grün','Carnica',true) RETURNING id")
     cur.execute("INSERT INTO koenigin_volk(koenigin_id,volk_id,gueltig) VALUES (%s,%s,%s)", (kgn, k["volk1"], bereich(beginn)))
 

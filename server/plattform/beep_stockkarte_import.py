@@ -48,6 +48,17 @@ BEUTENTYP = {"segeberger": "Segeberger", "einraumbeute": "Einraumbeute", "dadant
 FARBEN = ("Weiß", "Gelb", "Rot", "Grün", "Blau")
 
 
+def raehmchen_je_zarge(h):
+    """BEEP nennt die Rähmchen aller Zargen zusammen; hier gilt die Zahl je Zarge (22 bei 2 Zargen → 11)."""
+    gesamt, zargen = h.get("Frames total"), (h.get("Brood layers") or 0) + (h.get("Honey layers") or 0)
+    return gesamt // zargen if gesamt and zargen > 1 and gesamt % zargen == 0 else gesamt
+
+
+def beutenfarbe(text):
+    t = str(text or "").strip().lower()[:7]
+    return t if re.fullmatch(r"#[0-9a-f]{6}", t) else None
+
+
 # ---------------------------------------------------------------- xlsx lesen (ohne Zusatzpaket)
 
 def _spalte(ref):
@@ -198,7 +209,7 @@ class Import:
         if self.cur.fetchone() is None:
             beute = {"bezeichnung": f"Beute {h['Name']}", "beutentyp": BEUTENTYP.get(h.get("Type"), h.get("Type")),
                      "brutzargen": h.get("Brood layers"), "honigzargen": h.get("Honey layers"),
-                     "rahmen": h.get("Frames total")}
+                     "rahmen": raehmchen_je_zarge(h), "farbe": beutenfarbe(h.get("Color (HEX)"))}
             b = sd.beute_anlegen(self.cur, beute, ab, stand_id, platz)
             self.cur.execute("INSERT INTO belegung(volk_id, beute_id, gueltig) VALUES (%s, %s, tstzrange(%s, NULL, '[)'))",
                              (v, b, ab))

@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Philipp Schnabel
 // Bienenstand-Dashboard nach Designentwurf v0.3 (Seite 1) und Konzept 0.2 §6: Standleiste (Wetter, Boden),
-// Handlungsbedarf, Völker als Kacheln oder Liste (umschaltbar, sortierbar, Kennzahlen wählbar), Beutensymbol mit
-// Zargen und Königinnenfarbe (Vorbild BEEP), drei getrennte Status je Volk: Stockkarte, Technik, Varroa.
+// Handlungsbedarf, Völker auf dem Stand, als Kacheln oder Liste (umschaltbar, sortierbar, Kennzahlen
+// wählbar), Beute mit Zargen, Farben und Königin (Vorbild BEEP, ../beute.js), drei getrennte Status je Volk: Stockkarte, Technik, Varroa.
 // „Keine Messquelle“ ist grau, nie rot. Gerätenamen erscheinen hier nicht (nur auf der Seite Datenquellen).
 import { defineComponent } from '../vendor/vue.esm-browser.prod.js';
 import { holen } from '../api.js';
 import { zahl, zeitText } from '../diagramm.js';
-import { veraltet } from '../kennzahlen.js';
+import { handlungsGruppen, veraltet } from '../kennzahlen.js';
+import { aufbauText, koeniginFarbe } from '../beute.js';
+import { Beutenbild } from './beutenbild.js';
 import { Zustand } from './komponenten.js';
 
-const KOENIGIN = { 'weiß': '#f4f4f4', weiss: '#f4f4f4', gelb: '#f4d03f', rot: '#e74c3c', 'grün': '#27ae60', gruen: '#27ae60', blau: '#2e86de' };
 const RICHTUNG = ['N', 'NO', 'O', 'SO', 'S', 'SW', 'W', 'NW'];
 const TAG = 86400000;
 const KENNZAHLEN = [['gewicht', 'Gewicht'], ['bilanz', 'Tagesbilanz'], ['varroa', 'Varroa'], ['durchsicht', 'Durchsicht'], ['aufgaben', 'Aufgaben']];
@@ -29,7 +30,7 @@ export function varroaStatus(v) {
 }
 
 export default defineComponent({
-  components: { Zustand },
+  components: { Beutenbild, Zustand },
   props: { route: Object },
   emits: ['fehler'],
   data: () => ({ staende: [], meldungen: [], laden: true, fehler: '', ansicht: speicher('ansicht', 'kacheln'),
@@ -40,6 +41,7 @@ export default defineComponent({
       <div class="kopfzeile"><h1>Bienenstand</h1>
         <div class="zeile steuerung">
           <span class="segmente" role="group" aria-label="Ansicht">
+            <button :class="{ aktiv: ansicht === 'stand' }" @click="setze('ansicht', 'stand')">Stand</button>
             <button :class="{ aktiv: ansicht === 'kacheln' }" @click="setze('ansicht', 'kacheln')">Kacheln</button>
             <button :class="{ aktiv: ansicht === 'liste' }" @click="setze('ansicht', 'liste')">Liste</button></span>
           <label class="klein">Sortieren <select :value="sortierung" @change="setze('sortierung', $event.target.value)" aria-label="Sortierung">
@@ -53,7 +55,8 @@ export default defineComponent({
         Noch keine Stände angelegt. Sobald Stände, Völker und Geräte in den Stammdaten stehen und der Importer läuft, erscheinen sie hier.
       </p>
       <article v-for="s in staende" :key="s.id" class="stand">
-        <header><h2>{{ s.name }}</h2> <a :href="'#/stand/' + s.id + '/umwelt' + abfrage">Umwelt</a></header>
+        <header><h2>{{ s.name }}</h2><span class="klein">{{ s.voelker.length }} {{ s.voelker.length === 1 ? 'Volk' : 'Völker' }}</span>
+          <a class="rechts" :href="'#/stand/' + s.id + '/umwelt' + abfrage">Umwelt</a></header>
 
         <div class="standleiste" v-if="leiste(s).length">
           <a v-for="w in leiste(s)" :key="w.titel" :href="'#/stand/' + s.id + '/umwelt' + abfrage" class="wert-kurz" :title="w.zeit ? 'Stand ' + zeitText(w.zeit) : ''">
@@ -61,44 +64,52 @@ export default defineComponent({
         </div>
         <p v-else class="leer klein">Keine aktuellen Umweltwerte (Wetterstation oder Bodensonde ohne Meldung in den letzten 3 Stunden).</p>
 
-        <div v-if="handlungsbedarf(s).length" class="karte handlungsbedarf">
+        <div v-if="handlungsbedarf(s).length" class="handlungsbedarf">
           <h3>Handlungsbedarf</h3>
-          <ul><li v-for="h in handlungsbedarf(s)" :key="h.schluessel"><span class="chip" :class="h.stufe">{{ h.art }}</span>&nbsp;<a :href="'#/volk/' + h.volk.id + abfrage">{{ h.volk.name }}</a>: {{ h.text }}</li></ul>
+          <ul><li v-for="h in handlungsbedarf(s)" :key="h.schluessel"><span class="chip" :class="h.stufe">{{ h.art }}</span><span><template v-for="(x, n) in h.voelker" :key="x.id">{{ n ? ', ' : '' }}<a :href="'#/volk/' + x.id + abfrage">{{ x.name }}</a>{{ x.zusatz ? ' (' + x.zusatz + ')' : '' }}</template>{{ h.text ? ': ' + h.text : '' }}</span></li></ul>
         </div>
 
         <p v-if="!s.voelker.length" class="leer">Keine Völker an diesem Stand.</p>
-        <div v-else-if="ansicht === 'kacheln'" class="kacheln">
-          <a v-for="v in sortiert(s.voelker)" :key="v.id" :href="'#/volk/' + v.id + abfrage" class="kachel volkkachel" :class="{ veraltet: technik(v)[0] === 'warn' }">
-            <div class="kachelkopf">
-              <svg class="beute" :viewBox="'0 0 40 ' + beutenHoehe(v)" width="34" :height="beutenHoehe(v) * 0.85" role="img" :aria-label="beutenText(v)">
-                <title>{{ beutenText(v) }}</title>
-                <rect v-for="(z, i) in zargen(v)" :key="i" x="2" :y="4 + i * 12" width="36" height="11" rx="1.5" :class="z" />
-                <circle v-if="v.koenigin" cx="31" :cy="beutenHoehe(v) - 6" r="5" :fill="koeniginFarbe(v)" stroke="#1a1f1c" stroke-width="1" />
-              </svg>
-              <div><strong>{{ v.name }}</strong><div class="klein">{{ beutenText(v) }}</div></div>
-            </div>
-            <template v-if="kennzahlen.includes('gewicht')">
-              <span v-if="v.messquellen" class="gross">{{ zahl(v.gewicht_kg, 1) }} kg</span>
-            </template>
-            <span v-if="kennzahlen.includes('bilanz') && v.tagesbilanz" :class="{ plus: v.tagesbilanz.bilanz_kg >= 0, minus: v.tagesbilanz.bilanz_kg < 0 }">
-              {{ v.tagesbilanz.bilanz_kg >= 0 ? '+' : '' }}{{ zahl(v.tagesbilanz.bilanz_kg, 2) }} kg am {{ tag(v.tagesbilanz.tag) }}
-              <em v-if="v.tagesbilanz.mit_eingriff" title="Maßnahme an diesem Tag: Sprung nicht biologisch deuten">Eingriff</em></span>
-            <div class="status">
-              <span class="chip" :class="stockkarte(v)[0]" title="Stockkarte: letzte Durchsicht">{{ stockkarte(v)[1] }}</span>
-              <span class="chip" :class="technik(v)[0]" title="Technik: Messquelle">{{ technik(v)[1] }}</span>
-              <span v-if="kennzahlen.includes('varroa')" class="chip" :class="varroa(v.varroa)[0]" title="Varroa: letzte Windelzählung (Ampel vereinfacht nach LWG)">{{ varroa(v.varroa)[1] }}</span>
-            </div>
-            <span v-if="kennzahlen.includes('aufgaben') && v.aufgaben_offen.length" class="klein" :class="{ warnung: v.aufgaben_faellig }">
-              {{ v.aufgaben_offen.length }} Aufgabe(n), nächste {{ datum(v.aufgaben_offen[0].faellig_am) }}</span>
+        <div v-else-if="ansicht === 'stand'" class="standreihe">
+          <a v-for="v in sortiert(s.voelker)" :key="v.id" :href="'#/volk/' + v.id + abfrage" class="standplatz" :title="v.name + ': ' + beutenText(v)">
+            <Beutenbild :beute="v.beute" :koenigin="v.koenigin" />
+            <span class="balkenholz"></span>
+            <span class="platztext"><span class="platzname">{{ v.name }}</span>
+              <span v-if="kennzahlen.includes('gewicht') && v.messquellen" class="zahl klein">{{ zahl(v.gewicht_kg, 1) }} kg</span>
+              <span class="ampel" role="img" :aria-label="ampelText(v)" :title="ampelText(v)"><i :class="stockkarte(v)[0]"></i><i :class="technik(v)[0]"></i><i :class="varroa(v.varroa)[0]"></i></span></span>
           </a>
         </div>
-        <table v-else class="tabelle volkliste">
-          <thead><tr><th>Volk</th><th>Beute</th><th>Königin</th>
+        <p v-if="ansicht === 'stand' && s.voelker.length" class="klein standlegende">Punkte: Durchsicht, Messung, Varroa. <span class="ampel"><i class="ok"></i></span> in Ordnung <span class="ampel"><i class="warn"></i></span> beachten <span class="ampel"><i class="rot"></i></span> dringend <span class="ampel"><i></i></span> keine Angabe</p>
+        <div v-if="s.voelker.length && ansicht === 'kacheln'" class="kacheln">
+          <div v-for="v in sortiert(s.voelker)" :key="v.id" class="kachel volkkachel" :class="{ veraltet: technik(v)[0] === 'warn' }">
+            <div class="kachelkopf"><a class="kachelziel" :href="'#/volk/' + v.id + abfrage"><strong>{{ v.name }}</strong></a>
+              <a v-if="v.beute" :href="'#/volk/' + v.id + '/beute'" class="knopf" :aria-label="v.name + ': Beute gestalten'" title="Zargen, Farben und Format">Beute</a></div>
+            <div class="kachelleib" :class="{ breit: (v.beute?.rahmen || 0) > 14 }">
+              <div class="kachelbeute"><Beutenbild :beute="v.beute" :koenigin="v.koenigin" /></div>
+              <div class="kachelwerte">
+                <span v-if="kennzahlen.includes('gewicht') && v.messquellen" class="gross">{{ zahl(v.gewicht_kg, 1) }} kg</span>
+                <span v-if="kennzahlen.includes('bilanz') && v.tagesbilanz" class="klein">
+                  {{ v.tagesbilanz.bilanz_kg >= 0 ? '+' : '' }}{{ zahl(v.tagesbilanz.bilanz_kg, 2) }} kg am {{ tag(v.tagesbilanz.tag) }}
+                  <em v-if="v.tagesbilanz.mit_eingriff" title="Maßnahme an diesem Tag: Sprung nicht biologisch deuten">Eingriff</em></span>
+                <div class="status">
+                  <span class="chip" :class="stockkarte(v)[0]" title="Stockkarte: letzte Durchsicht">{{ stockkarte(v)[1] }}</span>
+                  <span class="chip" :class="technik(v)[0]" title="Technik: Messquelle">{{ technik(v)[1] }}</span>
+                  <span v-if="kennzahlen.includes('varroa')" class="chip" :class="varroa(v.varroa)[0]" title="Varroa: letzte Windelzählung (Ampel vereinfacht nach LWG)">{{ varroa(v.varroa)[1] }}</span>
+                </div>
+              </div>
+            </div>
+            <span class="klein">{{ beutenText(v) }}<template v-if="v.koenigin"> · Königin {{ [v.koenigin.farbe, v.koenigin.jahrgang].filter(Boolean).join(' ') }}</template></span>
+            <span v-if="kennzahlen.includes('aufgaben') && v.aufgaben_offen.length" class="klein" :class="{ warnung: v.aufgaben_faellig }">
+              {{ v.aufgaben_offen.length }} Aufgabe(n), nächste {{ datum(v.aufgaben_offen[0].faellig_am) }}</span>
+          </div>
+        </div>
+        <div v-if="s.voelker.length && ansicht === 'liste'" style="overflow-x: auto"><table class="tabelle volkliste">
+          <thead><tr><th>Volk</th><th colspan="2">Beute</th><th>Königin</th>
             <th v-if="kennzahlen.includes('gewicht')" class="zahl">Gewicht</th><th v-if="kennzahlen.includes('bilanz')" class="zahl">Tagesbilanz</th>
             <th>Stockkarte</th><th>Technik</th><th v-if="kennzahlen.includes('varroa')">Varroa</th><th v-if="kennzahlen.includes('aufgaben')">Aufgaben</th></tr></thead>
           <tbody><tr v-for="v in sortiert(s.voelker)" :key="v.id">
-            <td><a :href="'#/volk/' + v.id + abfrage">{{ v.name }}</a></td><td>{{ beutenText(v) }}</td>
-            <td><span v-if="v.koenigin" class="punkt" :style="{ background: koeniginFarbe(v) }"></span> {{ v.koenigin ? (v.koenigin.farbe || '') + ' ' + (v.koenigin.jahrgang || '') : '–' }}</td>
+            <td><a :href="'#/volk/' + v.id + abfrage">{{ v.name }}</a></td><td><a v-if="v.beute" :href="'#/volk/' + v.id + '/beute'" title="Beute gestalten"><Beutenbild :beute="v.beute" :mass="0.45" /></a></td><td>{{ beutenText(v) }}</td>
+            <td><span v-if="v.koenigin" class="punkt" :style="{ background: koeniginFarbe(v.koenigin) }"></span> {{ v.koenigin ? (v.koenigin.farbe || '') + ' ' + (v.koenigin.jahrgang || '') : '–' }}</td>
             <td v-if="kennzahlen.includes('gewicht')" class="zahl">{{ v.messquellen ? zahl(v.gewicht_kg, 1) + ' kg' : '–' }}</td>
             <td v-if="kennzahlen.includes('bilanz')" class="zahl">{{ v.tagesbilanz ? (v.tagesbilanz.bilanz_kg >= 0 ? '+' : '') + zahl(v.tagesbilanz.bilanz_kg, 2) : '–' }}</td>
             <td><span class="chip" :class="stockkarte(v)[0]">{{ stockkarte(v)[1] }}</span></td>
@@ -106,7 +117,7 @@ export default defineComponent({
             <td v-if="kennzahlen.includes('varroa')"><span class="chip" :class="varroa(v.varroa)[0]">{{ varroa(v.varroa)[1] }}</span></td>
             <td v-if="kennzahlen.includes('aufgaben')">{{ v.aufgaben_offen.length ? v.aufgaben_offen.length + ', nächste ' + datum(v.aufgaben_offen[0].faellig_am) : '–' }}</td>
           </tr></tbody>
-        </table>
+        </table></div>
       </article>
     </section>`,
   computed: {
@@ -119,21 +130,16 @@ export default defineComponent({
     kennzahl(k) { this.setze('kennzahlen', this.kennzahlen.includes(k) ? this.kennzahlen.filter((x) => x !== k) : [...this.kennzahlen, k]); },
     tag(t) { return t.slice(8, 10) + '.' + t.slice(5, 7) + '.'; },
     datum(t) { return t ? String(t).slice(8, 10) + '.' + String(t).slice(5, 7) + '.' : '–'; },
-    zargen(v) {
-      const b = v.beute || {};
-      return [...Array(Math.min(b.honigzargen || 0, 4)).fill('honig'), ...Array(Math.min(Math.max(b.brutzargen ?? 1, 1), 4)).fill('brut')];
-    },
-    beutenHoehe(v) { return 8 + this.zargen(v).length * 12 + (v.koenigin ? 6 : 0); },
     beutenText(v) {
       const b = v.beute;
       if (!b) return 'Beute unbekannt';
       const teile = [b.beutentyp || b.bezeichnung];
-      if (b.brutzargen !== null && b.brutzargen !== undefined) teile.push(b.brutzargen + ' Brut');
-      if (b.honigzargen) teile.push(b.honigzargen + ' Honig');
+      if (aufbauText(b.zargen)) teile.push(aufbauText(b.zargen));
       if (b.rahmen) teile.push(b.rahmen + ' Rähmchen');
       return teile.filter(Boolean).join(' · ');
     },
-    koeniginFarbe(v) { return KOENIGIN[(v.koenigin?.farbe || '').toLowerCase()] || '#9aa19c'; },
+    koeniginFarbe,
+    ampelText(v) { return `${this.stockkarte(v)[1]}, ${this.technik(v)[1]}, Varroa: ${varroaStatus(v.varroa)[1]}`; },
     stockkarte(v) {
       if (!v.letzte_durchsicht) return ['grau', 'keine Durchsicht'];
       const tage = Math.floor((this.bezug - Date.parse(v.letzte_durchsicht)) / TAG);
@@ -174,13 +180,13 @@ export default defineComponent({
     handlungsbedarf(s) {
       const heute = new Date(this.bezug).toISOString().slice(0, 10), aus = [];
       for (const v of s.voelker) {
-        for (const a of v.aufgaben_offen) if (String(a.faellig_am) <= heute) aus.push({ schluessel: v.id + 'a' + a.text, stufe: 'warn', art: 'Aufgabe', volk: v, text: `${a.text} (fällig ${this.datum(a.faellig_am)})` });
+        for (const a of v.aufgaben_offen) if (String(a.faellig_am) <= heute) aus.push({ stufe: 'warn', art: 'Aufgabe', volk: v, text: `${a.text} (fällig ${this.datum(a.faellig_am)})` });
         const [st, txt] = varroaStatus(v.varroa);
-        if (st === 'rot') aus.push({ schluessel: v.id + 'v', stufe: 'rot', art: 'Varroa', volk: v, text: `${txt} am ${zeitText(v.varroa.bis).slice(0, 6)}` });
+        if (st === 'rot') aus.push({ stufe: 'rot', art: 'Varroa', volk: v, zusatz: `${txt} am ${zeitText(v.varroa.bis).slice(0, 6)}` });
         const [tk, ttxt] = this.technik(v);
-        if (tk === 'warn') aus.push({ schluessel: v.id + 't', stufe: 'warn', art: 'Technik', volk: v, text: 'keine aktuelle Messung, letzte: ' + ttxt.replace('Messung ', '') });
+        if (tk === 'warn') aus.push({ stufe: 'warn', art: 'Technik', volk: v, text: 'keine aktuelle Messung', zusatz: 'letzte ' + ttxt.replace('Messung ', '') });
       }
-      return aus;
+      return handlungsGruppen(aus);
     },
   },
   async mounted() {

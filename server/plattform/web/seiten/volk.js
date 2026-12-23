@@ -7,6 +7,8 @@ import { holen } from '../api.js';
 import { bilanzOptionen, regenMengen, reihenName, reihenSchluessel, zahl, zeitText } from '../diagramm.js';
 import { MARKEN, ereignisListe, reihenFarbe, stapelOptionen } from '../stapel.js';
 import { METHODEN, chronik, cockpitKennzahlen, vorzeichen } from '../kennzahlen.js';
+import { Beutenbild } from './beutenbild.js';
+import { aufbauText } from '../beute.js';
 import { Diagramm, Zeitraum, Zustand, zeitraumParameter } from './komponenten.js';
 
 const VORWAHL = ['gewicht', 'temperatur', 'regen_menge'];
@@ -17,7 +19,7 @@ const ZONEN = { brutnest: 'Brutnest', deckel: 'Deckel', aussen: 'außen', luft_s
                 boden: 'Boden', flugloch: 'Flugloch', elektronik: 'Elektronik', funk: 'Funk' };
 
 export default defineComponent({
-  components: { Diagramm, Zeitraum, Zustand },
+  components: { Beutenbild, Diagramm, Zeitraum, Zustand },
   props: { route: Object, id: Number },
   emits: ['fehler', 'navigieren'],
   data: () => ({ volk: null, katalog: [], reihen: null, bilanz: [], ereignisse: null, sichtbar: null, relativ: false,
@@ -28,11 +30,12 @@ export default defineComponent({
       <Zustand :laden="laden" :fehler="fehler" />
       <template v-if="volk">
         <div class="kopfzeile">
-          <div>
+          <a v-if="volk.beute" :href="'#/volk/' + id + '/beute'" class="kopfbeute" title="Beute gestalten"><Beutenbild :beute="volk.beute" :koenigin="volk.koenigin" :mass="0.8" /><span class="klein">Beute gestalten</span></a>
+          <div class="kopfname">
             <h1>{{ volk.name }} <small v-if="volk.aufgeloest_am">aufgelöst {{ zeitText(volk.aufgeloest_am) }}</small></h1>
             <p class="stammdaten">
               <span v-if="volk.koenigin">Königin {{ volk.koenigin.farbe }} {{ volk.koenigin.jahrgang }}<template v-if="volk.koenigin.rasse"> · {{ volk.koenigin.rasse }}</template></span>
-              <span v-if="volk.beute">{{ volk.beute.beutentyp || volk.beute.bezeichnung }} · {{ volk.beute.brutzargen ?? '?' }} Brutzarge(n){{ volk.beute.honigzargen ? ' · ' + volk.beute.honigzargen + ' Honigraum' : '' }}</span>
+              <span v-if="volk.beute">{{ [volk.beute.beutentyp || volk.beute.bezeichnung, aufbauText(volk.beute.zargen)].filter(Boolean).join(' · ') }}</span>
               <span v-if="volk.stand">{{ volk.stand.name }}</span>
             </p>
           </div>
@@ -170,7 +173,7 @@ export default defineComponent({
     fensterTage() { this.vergleichLaden(); },
   },
   methods: {
-    zeitText, zahl,
+    zeitText, zahl, aufbauText,
     vorzeichen,
     schluessel: reihenSchluessel,
     name(r) { return reihenName(r, this.katalogMap); },

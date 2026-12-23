@@ -67,7 +67,7 @@ EXPORT = {
     "Apiaries": [{"Location_id": 14746, "Name": "Hauptstand am Haus", "City": "Radeberg", "Created at": "2026-10-04 04:25:29"}],
     "Hives": [
         {"Hive_id": 87152, "Name": "Volk 5", "Type": "segeberger", "Location_id": 14746, "Queen name": "Blau 2025",
-         "Queen fertilized": 1, "Brood layers": 1, "Honey layers": 0, "Frames total": 11, "Created at": "2026-10-04 04:25:30"},
+         "Queen fertilized": 1, "Color (HEX)": "#094DA0FF", "Brood layers": 1, "Honey layers": 0, "Frames total": 11, "Created at": "2026-10-04 04:25:30"},
         {"Hive_id": 87155, "Name": "Volk 8", "Type": "segeberger", "Location_id": 14746, "Queen name": "Weiß 2026",
          "Queen birth": "2025-05-01", "Brood layers": 2, "Frames total": 22, "Created at": "2026-10-04 04:25:30"},
         {"Hive_id": 87203, "Name": "Wetterstation", "Type": "custom", "Location_id": 14746, "Created at": "2026-10-10 07:01:48"},
@@ -140,7 +140,9 @@ else:
             pruefe("Beute ab erster (rückwirkender) Durchsicht bzw. Anlage in BEEP",
                    [(r["name"], r["ab"], r["brutzargen"], r["rahmen"]) for r in b] ==
                    [("Volk 5", datetime(2026, 10, 3, 10, tzinfo=timezone.utc), 1, 11),
-                    ("Volk 8", datetime(2026, 10, 4, 4, 25, 30, tzinfo=timezone.utc), 2, 22)], b)
+                    ("Volk 8", datetime(2026, 10, 4, 4, 25, 30, tzinfo=timezone.utc), 2, 11)], b)
+            pruefe("Beutenfarbe aus BEEP, ohne Angabe leer", [r["farbe"] for r in q("SELECT farbe FROM beute ORDER BY bezeichnung")][:2] == ["#094da0", None],
+                   q("SELECT bezeichnung, farbe FROM beute"))
             k = {r["name"]: (r["farbe"], r["jahrgang"], r["begattet"]) for r in
                  q("SELECT v.name, k.farbe, k.jahrgang, k.begattet FROM koenigin k JOIN koenigin_volk kv ON kv.koenigin_id = k.id JOIN volk v ON v.id = kv.volk_id")}
             pruefe("Königinnen (Jahrgang aus Geburtsdatum vor Name)", k == {"Volk 5": ("Blau", 2025, True), "Volk 8": ("Weiß", 2025, None)}, k)

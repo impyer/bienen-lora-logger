@@ -91,8 +91,8 @@ def stand_aendern(cur, stand_id, name, ort_oeffentlich):
 
 def beute_anlegen(cur, beute, ab, stand_id, platz):
     """Neue Beute mit Konfiguration und Aufstellung ab 'ab'."""
-    b = _eins(cur, "INSERT INTO beute(bezeichnung, beutentyp, rahmenmass) VALUES (%s, %s, %s) RETURNING id",
-              (beute["bezeichnung"], beute.get("beutentyp"), beute.get("rahmenmass")))
+    b = _eins(cur, "INSERT INTO beute(bezeichnung, beutentyp, rahmenmass, farbe) VALUES (%s, %s, %s, %s) RETURNING id",
+              (beute["bezeichnung"], beute.get("beutentyp"), beute.get("rahmenmass"), (beute.get("farbe") or "").lower() or None))
     cur.execute("""INSERT INTO beute_konfiguration(beute_id, gueltig, brutzargen, honigzargen, rahmen)
                    VALUES (%s, tstzrange(%s, NULL, '[)'), %s, %s, %s)""",
                 (b, ab, beute.get("brutzargen"), beute.get("honigzargen"), beute.get("rahmen")))
